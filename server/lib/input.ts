@@ -338,6 +338,27 @@ export const magicLinkBody = z.looseObject({
 /** POST /api/auth/update-user: only the display name (nickname etc. go through PATCH /api/me). */
 export const updateUserBody = z.object({ name: line(LIMITS.name.max, LIMITS.name.min).optional() }).strict();
 
+// ----- kennismeting (admin) -----
+export const kmBody = z
+  .object({
+    name: line(80),
+    date: z.number().int(),
+    dpdNumber: z.number().int().min(1).max(50).nullable(),
+    readers: z
+      .array(z.object({ readerId: id, questions: z.union([z.literal(20), z.literal(40)]), dpdSubject: line(80) }).strict())
+      .min(1)
+      .max(10),
+  })
+  .strict()
+  .refine((b) => new Set(b.readers.map((r) => r.readerId)).size === b.readers.length, { message: "Duplicate reader", path: ["readers"] })
+  .refine(
+    (b) => {
+      const max = Math.max(...b.readers.map((r) => r.questions));
+      return b.readers.filter((r) => r.questions === max).length === 1;
+    },
+    { message: "Exactly one reader must have the highest question count", path: ["readers"] },
+  );
+
 // ----- validation error responses -----
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 

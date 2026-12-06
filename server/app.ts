@@ -1,3 +1,4 @@
+import { adminKm } from "./routes/admin-km";
 import { Hono, type Context } from "hono";
 import { logger } from "hono/logger";
 import { bodyLimit } from "hono/body-limit";
@@ -126,6 +127,7 @@ app.get(
 
 // Before `admin` and `learn`: each router guards itself (adminFeedback with requireUser + requireAdmin, like admin).
 app.route("/api/admin/feedback", adminFeedback);
+app.route("/api/admin/kennismetingen", adminKm);
 app.route("/api/feedback", feedback);
 app.route("/api/admin", admin);
 app.route("/api", readerLearn);

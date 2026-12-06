@@ -64,10 +64,17 @@ export function FeedbackSheet({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setHeight(el.offsetHeight));
+    // From md the sheet floats 1rem above the bottom edge, so the spacer needs 16px more.
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 768px)") : null;
+    const measure = () => setHeight(el.offsetHeight + (mq?.matches ? 16 : 0));
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setHeight(el.offsetHeight);
-    return () => ro.disconnect();
+    mq?.addEventListener("change", measure);
+    measure();
+    return () => {
+      ro.disconnect();
+      mq?.removeEventListener("change", measure);
+    };
   }, []);
 
   return (
@@ -83,11 +90,11 @@ export function FeedbackSheet({
           if (!(e.target as HTMLElement).closest("button")) setAuto(false);
         }}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-40 rounded-t-[26px] duration-300 ease-out animate-in slide-in-from-bottom motion-reduce:animate-none",
+          "fixed inset-x-0 bottom-0 z-40 rounded-t-[26px] md:inset-x-auto md:bottom-4 md:left-1/2 md:w-[calc(100%-2rem)] md:max-w-2xl md:-translate-x-1/2 md:rounded-[26px] md:shadow-[0_6px_0_var(--chunky)] duration-300 ease-out animate-in slide-in-from-bottom motion-reduce:animate-none",
           s.sheet,
         )}
       >
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-1 px-4 pt-5 pb-[calc(20px+env(safe-area-inset-bottom))]">
+        <div className="flex w-full flex-col gap-1 px-4 pt-5 pb-[calc(20px+env(safe-area-inset-bottom))]">
           <p className={cn("font-heading text-xl leading-tight font-bold break-words", s.title)}>{title}</p>
           {body && <div className={cn("text-sm leading-snug font-bold break-words", s.body)}>{body}</div>}
           <Button

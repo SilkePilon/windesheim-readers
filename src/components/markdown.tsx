@@ -10,7 +10,7 @@ export function Markdown({ children, className }: { children: string; className?
         components={{
           // Wide tables scroll inside their own box instead of widening the page.
           table: ({ node: _node, ...props }) => (
-            <div className="my-4 max-w-full overflow-x-auto">
+            <div tabIndex={0} className="max-w-full overflow-x-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
               <table {...props} />
             </div>
           ),

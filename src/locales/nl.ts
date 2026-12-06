@@ -827,6 +827,7 @@ const nl = {
       started: "Samenvatting gestart",
       preview: "Bekijk samenvatting",
       hidePreview: "Verberg samenvatting",
+      loadFailed: "De samenvatting-status kon niet laden",
       previewFailed: "De samenvatting kon niet laden",
     },
     tags: {

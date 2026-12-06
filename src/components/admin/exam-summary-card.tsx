@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FileText } from "lucide-react";
@@ -28,7 +28,7 @@ export function ExamSummaryCard({ readerId }: { readerId: string }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const key = ["admin", "reader", readerId, "summary"];
-  const { data, isSuccess } = useQuery({
+  const { data, isSuccess, isError } = useQuery({
     queryKey: key,
     queryFn: () => api.get<SummaryStatus | null>(`/admin/readers/${readerId}/summary`),
     refetchInterval: (q) => (q.state.data?.status === "generating" ? 3000 : false),
@@ -50,14 +50,20 @@ export function ExamSummaryCard({ readerId }: { readerId: string }) {
   const generating = status === "generating";
   const ready = status === "ready" || (status === "error" && !!data?.generatedAt);
   // A finished run changes what students see: refresh their copy once it leaves "generating".
-  const [prev, setPrev] = useState(status);
-  if (prev !== status) {
-    setPrev(status);
-    if (prev === "generating") refresh();
-  }
+  const prev = useRef(status);
+  useEffect(() => {
+    if (prev.current === "generating" && status !== "generating") refresh();
+    prev.current = status;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
   const preview = useExamSummary(readerId, open && ready);
 
-  if (!isSuccess) return null;
+  if (!isSuccess)
+    return isError ? (
+      <Card variant="flat" className="p-4">
+        <p className="text-sm text-danger-shade dark:text-danger">{t("admin.examSummary.loadFailed")}</p>
+      </Card>
+    ) : null;
   const busy = generating || start.isPending;
   const date = data?.generatedAt
     ? new Date(data.generatedAt).toLocaleDateString(i18n.language, { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" })

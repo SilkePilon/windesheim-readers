@@ -5,7 +5,9 @@ import { FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useKm } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -60,7 +62,14 @@ export function KmSummary() {
         </div>
       </div>
 
-      {!has || summary.isError ? (
+      {summary.isError && !(summary.error instanceof ApiError && summary.error.status === 404) ? (
+        <Card className="items-center gap-3 px-6 py-10 text-center">
+          <h2 className="font-heading text-lg font-semibold text-balance">{t("km.summary.loadFailed")}</h2>
+          <Button variant="chunky" onClick={() => void summary.refetch()} disabled={summary.isFetching}>
+            {summary.isFetching && <Spinner />} {t("common.retry")}
+          </Button>
+        </Card>
+      ) : !has || summary.isError ? (
         <Card className="items-center gap-3 px-6 py-10 text-center">
           <div className="grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
             <FileText className="size-7" aria-hidden />

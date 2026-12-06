@@ -829,6 +829,7 @@ const en: Messages = {
       started: "Summary started",
       preview: "View summary",
       hidePreview: "Hide summary",
+      loadFailed: "The summary status could not load",
       previewFailed: "The summary could not load",
     },
     tags: {

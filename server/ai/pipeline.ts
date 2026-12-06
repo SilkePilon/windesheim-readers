@@ -359,6 +359,7 @@ export async function recoverInterruptedJobs() {
     .update(schema.reader)
     .set({ status: "error", error: interrupted })
     .where(inArray(schema.reader.status, ["extracting", "structuring"]));
+  await db.update(schema.readerSummary).set({ status: "error", error: interrupted }).where(eq(schema.readerSummary.status, "generating"));
   await db.update(schema.reader).set({ status: "ready", error: interrupted }).where(eq(schema.reader.status, "generating"));
 }
 

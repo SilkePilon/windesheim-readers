@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { activeKm, kmCards, kmQuestionIds, kmView } from "../lib/km";
+import { visibleReader } from "../lib/visibility";
 import { shuffle } from "../lib/answers";
 import { dayKey } from "../lib/time";
 import { limits } from "../limits";
@@ -17,6 +18,15 @@ type KmQ = { id: string; readerId: string; activity: Activity | null };
 export const km = new Hono<AppEnv>()
   .use(requireUser)
   .get("/km", async (c) => c.json(await kmView(c.get("user"))))
+
+  /** The reader's exam summary; served whenever one exists (a failed regeneration keeps the old text). */
+  .get("/readers/:id/exam-summary", async (c) => {
+    const id = c.req.param("id");
+    if (!(await visibleReader(c.get("user"), id))) return c.json({ error: "NOT_FOUND" }, 404);
+    const row = db.select().from(schema.readerSummary).where(eq(schema.readerSummary.readerId, id)).get();
+    if (!row?.markdown) return c.json({ error: "NOT_FOUND" }, 404);
+    return c.json({ markdown: row.markdown, generatedAt: row.generatedAt });
+  })
 
   .get("/km/cards", async (c) => {
     const active = activeKm();

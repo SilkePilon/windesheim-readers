@@ -20,6 +20,7 @@ import { synthesize, voiceSampleText } from "../ai/speech";
 import { adminEpisodeList, deleteEpisode, deleteReaderEpisodeFiles, queueReaderEpisodes, readyWeeks } from "../ai/episodes";
 import { voiceProblem, VOICES, voicesFor } from "../ai/voices";
 import { startTagging, tagStatus } from "../ai/tag-questions";
+import { startExamSummary, summaryStatus } from "../ai/exam-summary";
 import { backfillBadges } from "../lib/badges";
 import * as input from "../lib/input";
 
@@ -358,6 +359,20 @@ export const admin = new Hono<AppEnv>()
     const body = z.object({ all: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})));
     if (!(await readerExists(id))) return c.json({ error: "NOT_FOUND" }, 404);
     if (!startTagging(id, { all: body.all })) return c.json({ error: "ALREADY_RUNNING" }, 409);
+    return c.json({ ok: true }, 202);
+  })
+
+  // ----- exam summary (Kennismeting) -----
+  .get("/readers/:id/summary", async (c) => {
+    const id = c.req.param("id");
+    if (!(await readerExists(id))) return c.json({ error: "NOT_FOUND" }, 404);
+    return c.json(await summaryStatus(id));
+  })
+  /** Generate (or regenerate) the reader's exam summary in the background. */
+  .post("/readers/:id/summary", limits.adminJobs, async (c) => {
+    const id = c.req.param("id");
+    if (!(await readerExists(id))) return c.json({ error: "NOT_FOUND" }, 404);
+    if (!startExamSummary(id)) return c.json({ error: "ALREADY_RUNNING" }, 409);
     return c.json({ ok: true }, 202);
   })
 

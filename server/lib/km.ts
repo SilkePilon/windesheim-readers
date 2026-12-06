@@ -145,6 +145,14 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     return { readerId, activity, label: `${byReader.get(readerId)!.code} · ${ACTIVITY_NAME[activity]}`, count: cell.total };
   });
 
+  const visibleIds = readers.map((r) => r.readerId);
+  const withSummary = visibleIds.length
+    ? new Set(
+        db.select({ id: schema.readerSummary.readerId, md: schema.readerSummary.markdown }).from(schema.readerSummary)
+          .where(inArray(schema.readerSummary.readerId, visibleIds)).all().filter((r) => r.md).map((r) => r.id),
+      )
+    : new Set<string>();
+
   const { episodes, resume } = kmEpisodes(user, readers.map((r) => r.readerId));
 
   return {
@@ -157,6 +165,7 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     lastCorrect,
     totalQuestions,
     weak: { source: "practice", cells: weak },
+    summaries: visibleIds.filter((id) => withSummary.has(id)),
     episodes,
     resume,
   };

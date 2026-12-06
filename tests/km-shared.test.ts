@@ -5,7 +5,6 @@ import {
   ACTIVITY_SHORT,
   BAND_COLOR,
   dailyFactor,
-  isKmQuestion,
   kmBand,
   pickActiveKm,
   subjectCode,
@@ -30,13 +29,6 @@ describe("km shared rules", () => {
     expect(kmBand(2, 2)).toBe("top");
     expect(kmBand(0, 3)).toBe("low");
     expect(kmBand(3, 4)).toBe("good");
-  });
-
-  test("isKmQuestion", () => {
-    expect(isKmQuestion("mc", { type: "mc", options: [1, 2, 3, 4] })).toBe(true);
-    expect(isKmQuestion("mc", { type: "mc", options: [1, 2, 3] })).toBe(false);
-    expect(isKmQuestion("tf", { type: "tf" })).toBe(false);
-    expect(isKmQuestion("mc", { type: "tf", options: [1, 2, 3, 4] })).toBe(false);
   });
 
   test("pickActiveKm", () => {

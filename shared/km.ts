@@ -40,11 +40,6 @@ export function kmBand(correct: number, answered: number): Band {
   return "low";
 }
 
-/** Only multiple-choice questions with exactly 4 options count in the KM. */
-export function isKmQuestion(type: string, data: { type: string; options?: unknown[] }): boolean {
-  return type === "mc" && data.type === "mc" && Array.isArray(data.options) && data.options.length === 4;
-}
-
 export interface KmLite {
   id: string;
   date: number;

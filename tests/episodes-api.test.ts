@@ -137,16 +137,9 @@ describe("episode endpoints", () => {
     expect(m).toMatchObject({ positionMs: 1000, listenMs: TOTAL });
   });
 
-  test("the learn overview lists the ready episode with the student's position", async () => {
-    const o = (await (await get(`/readers/${R}/learn`)).json()) as { episodes: { week: number; positionMs: number; listenMs: number }[] };
-    expect(o.episodes).toEqual([expect.objectContaining({ week: 1, positionMs: 1000, listenMs: TOTAL })]);
-  });
-
-  test("a stored episode stays listed and playable while regenerating or after a failed regeneration", async () => {
+  test("a stored episode stays playable while regenerating or after a failed regeneration", async () => {
     for (const status of ["pending", "generating", "error"] as const) {
       db.update(schema.readerEpisode).set({ status }).where(and(eq(schema.readerEpisode.readerId, R), eq(schema.readerEpisode.week, 1))).run();
-      const o = (await (await get(`/readers/${R}/learn`)).json()) as { episodes: { week: number }[] };
-      expect(o.episodes.map((e) => e.week)).toEqual([1]);
       const meta = await get(`/readers/${R}/episodes/1`);
       expect(meta.status).toBe(200);
       expect(((await meta.json()) as { status: string }).status).toBe(status);
@@ -154,7 +147,7 @@ describe("episode endpoints", () => {
       expect((await post(`/readers/${R}/episodes/1/progress`, { positionMs: 2000 })).status).toBe(200);
     }
     db.update(schema.readerEpisode).set({ status: "ready" }).where(and(eq(schema.readerEpisode.readerId, R), eq(schema.readerEpisode.week, 1))).run();
-    // Week 2 never had chapters: still not ready, and not listed.
+    // Week 2 never had chapters: still not ready.
     expect((await get(`/readers/${R}/episodes/2`)).status).toBe(409);
     expect((await get(`/readers/${R}/episodes/2/1.mp3`)).status).toBe(404);
   });

@@ -91,7 +91,7 @@ export const km = new Hono<AppEnv>()
         pages: [r.start, r.end] as [number, number],
       };
     });
-    const sessionId = createQuizSession(u.id, null, picked.map((q) => q.id), undefined, { kmId: active.id });
+    const sessionId = createQuizSession(u.id, null, picked.map((q) => q.id), { kmId: active.id });
     return c.json({ sessionId, title, questions });
   })
 

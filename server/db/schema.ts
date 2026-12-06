@@ -82,8 +82,6 @@ export const reader = sqliteTable("reader", {
   status: text("status").$type<ReaderStatus>().notNull().default("extracting"),
   error: text("error"),
   published: integer("published", { mode: "boolean" }).notNull().default(false),
-  /** Exam day: ms at 00:00 Europe/Amsterdam. */
-  examDate: integer("exam_date", { mode: "number" }),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().default(now),
 });
@@ -215,18 +213,6 @@ export const readerEpisode = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.readerId, t.week] })],
 );
-
-export type ConceptMapStatus = "pending" | "generating" | "ready" | "error";
-
-/** One concept map per reader (shape defined with the generator). */
-export const conceptMap = sqliteTable("concept_map", {
-  readerId: text("reader_id").primaryKey().references(() => reader.id, { onDelete: "cascade" }),
-  status: text("status").$type<ConceptMapStatus>().notNull().default("pending"),
-  error: text("error"),
-  data: text("data", { mode: "json" }).$type<import("../../shared/concept-map").ConceptMapData>(),
-  editedAt: ts("edited_at"),
-  updatedAt: ts("updated_at").notNull().default(now),
-});
 
 // ---------- learning state ----------
 
@@ -386,23 +372,6 @@ export const feedback = sqliteTable(
     updatedAt: ts("updated_at").notNull().default(now),
   },
   (t) => [index("feedback_status_created_idx").on(t.status, t.createdAt)],
-);
-
-/** Per student, reader and Amsterdam day (YYYY-MM-DD): what the daily learning session did. */
-export const readerSessionDay = sqliteTable(
-  "reader_session_day",
-  {
-    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    readerId: text("reader_id").notNull().references(() => reader.id, { onDelete: "cascade" }),
-    day: text("day").notNull(),
-    sessions: integer("sessions").notNull().default(0),
-    completedAt: ts("completed_at"),
-    xp: integer("xp").notNull().default(0),
-    cards: integer("cards").notNull().default(0),
-    questions: integer("questions").notNull().default(0),
-    correct: integer("correct").notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.readerId, t.day] })],
 );
 
 export const episodeProgress = sqliteTable(

@@ -9,6 +9,15 @@ import { readerReferenceRule, readerWording } from "./content-rules";
 import { createModel, getRoleConfig } from "./providers";
 import { aiStubEnabled } from "./speech";
 
+/** Throws when the markdown lacks the two required headings (exact line match) or has an H1. */
+export function checkSummaryHeadings(markdown: string, language: string) {
+  const h = headings(language);
+  const lines = markdown.split("\n").map((l) => l.trimEnd());
+  const missing = [h.short, h.confused].filter((x) => !lines.includes(x));
+  if (missing.length) throw new Error(language === "en" ? `Summary lacks the required heading(s): ${missing.join(", ")}` : `Samenvatting mist de verplichte kop(pen): ${missing.join(", ")}`);
+  if (lines.some((l) => /^# /.test(l))) throw new Error(language === "en" ? "Summary contains an H1 heading" : "Samenvatting bevat een H1-kop");
+}
+
 export const SUMMARY_TEXT_LIMIT = 60_000;
 
 export type SummaryLesson = {
@@ -44,15 +53,16 @@ export function trimLessonTexts<T extends { text: string }>(lessons: T[], limit 
   });
 }
 
-function material(lessons: SummaryLesson[]) {
+function material(lessons: SummaryLesson[], language: string) {
+  const en = language === "en";
   return trimLessonTexts(lessons)
     .map((l) =>
       [
         `### ${l.code} ${l.title} (week ${l.week})`,
-        l.summary ? `Samenvatting:\n${l.summary}` : "",
-        l.keyPoints?.length ? `Kernpunten:\n${l.keyPoints.map((k) => `- ${k}`).join("\n")}` : "",
-        l.terms.length ? `Begrippen:\n${l.terms.map((t) => `- ${t.term}: ${t.definition}`).join("\n")}` : "",
-        l.text ? `Paginatekst:\n${l.text}` : "",
+        l.summary ? `${en ? "Summary" : "Samenvatting"}:\n${l.summary}` : "",
+        l.keyPoints?.length ? `${en ? "Key points" : "Kernpunten"}:\n${l.keyPoints.map((k) => `- ${k}`).join("\n")}` : "",
+        l.terms.length ? `${en ? "Terms" : "Begrippen"}:\n${l.terms.map((t) => `- ${t.term}: ${t.definition}`).join("\n")}` : "",
+        l.text ? `${en ? "Page text" : "Paginatekst"}:\n${l.text}` : "",
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -75,22 +85,28 @@ async function modelGenerate(input: { language: string; title: string; lessons: 
   const instructions = en
     ? `You are an experienced teacher. Write a compact exam summary of the reader "${input.title}" in English, as markdown of about 800-1200 words.
 Structure, exactly:
-${h.short} (5-8 points)
+${h.short}
+(5-8 points)
 one "##" section per topic, with bullets and small tables where they help
-${h.confused} (pairs of terms that are easy to mix up, each with the difference)
-No H1, no introduction, no closing remarks.
+${h.confused}
+(pairs of terms that are easy to mix up, each with the difference)
+Use exactly these two headings, on their own line, without extra words. No H1, no introduction, no closing remarks.
+Never cite [[PAGINA n]] page markers.
 ${readerReferenceRule(language)}`
     : `Je bent een ervaren docent. Schrijf een compacte tentamensamenvatting van de reader "${input.title}" in het Nederlands, als markdown van ongeveer 800-1200 woorden.
 Structuur, precies:
-${h.short} (5-8 punten)
+${h.short}
+(5-8 punten)
 één "##"-kop per onderwerp, met opsommingen en kleine tabellen waar die helpen
-${h.confused} (paren begrippen die makkelijk door elkaar gehaald worden, elk met het verschil)
-Geen H1, geen inleiding, geen afsluiting.
+${h.confused}
+(paren begrippen die makkelijk door elkaar gehaald worden, elk met het verschil)
+Gebruik precies deze twee koppen, op een eigen regel, zonder extra woorden. Geen H1, geen inleiding, geen afsluiting.
+Citeer nooit [[PAGINA n]]-markeringen.
 ${readerReferenceRule(language)}`;
   const { output } = await generateText({
     model: createModel(gen.provider, gen.model, gen.apiKey),
     instructions,
-    prompt: material(input.lessons),
+    prompt: material(input.lessons, language),
     output: Output.object({ schema: outputSchema }),
   });
   return { markdown: output.markdown, provider: gen.provider, model: gen.model };
@@ -154,6 +170,7 @@ async function run(readerId: string, deps: SummaryDeps) {
     const out = await generate({ language, title: reader.title, lessons: input });
     const markdown = readerWording(out.markdown, language).trim();
     if (!markdown) throw new Error(language === "en" ? "The model returned an empty summary" : "Het model gaf een lege samenvatting");
+    checkSummaryHeadings(markdown, language);
     await db
       .update(schema.readerSummary)
       .set({ status: "ready", error: null, markdown, generatedAt: new Date(), provider: out.provider, model: out.model, sourceSnapshot: snapshotOf(lessons) })
@@ -164,7 +181,8 @@ async function run(readerId: string, deps: SummaryDeps) {
     await db
       .update(schema.readerSummary)
       .set({ status: "error", error: e instanceof Error ? e.message : String(e) })
-      .where(eq(schema.readerSummary.readerId, readerId));
+      .where(eq(schema.readerSummary.readerId, readerId))
+      .catch((e2) => console.error(`[exam summary ${readerId}] could not store the error`, e2));
   } finally {
     running.delete(readerId);
     jobs.delete(readerId);
@@ -174,12 +192,15 @@ async function run(readerId: string, deps: SummaryDeps) {
 /** Start generating in the background. False when a job for this reader is already running. */
 export function startExamSummary(readerId: string, deps: SummaryDeps = {}) {
   if (running.has(readerId)) return false;
-  running.add(readerId);
   db.insert(schema.readerSummary)
     .values({ readerId, status: "generating", error: null })
     .onConflictDoUpdate({ target: schema.readerSummary.readerId, set: { status: "generating", error: null } })
     .run();
-  jobs.set(readerId, run(readerId, deps));
+  running.add(readerId);
+  jobs.set(
+    readerId,
+    run(readerId, deps).catch((e) => console.error(`[exam summary ${readerId}] unrecoverable`, e)),
+  );
   return true;
 }
 

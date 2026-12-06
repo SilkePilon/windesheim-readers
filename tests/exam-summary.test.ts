@@ -139,10 +139,29 @@ describe("exam summary", () => {
   });
 
   test("the generator's output goes through readerWording", async () => {
-    startExamSummary(R, { generate: async () => ({ markdown: "## In het kort\n\nVolgens de brontekst is dit zo.", provider: "p", model: "m" }) });
+    startExamSummary(R, { generate: async () => ({ markdown: "## In het kort\n\nVolgens de brontekst is dit zo.\n\n## Verwarbaar\n- x", provider: "p", model: "m" }) });
     await summaryJobDone(R);
     expect(row().markdown).toContain("de reader");
     expect(row().markdown).not.toContain("brontekst");
+  });
+
+  test("headings with extra words or an H1 fail the job and keep the old markdown", async () => {
+    const before = row().markdown;
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    startExamSummary(R, { generate: async () => ({ markdown: "## In het kort (5-8 punten)\n- x\n\n## Verwarbaar\n- y", provider: "p", model: "m" }) });
+    await summaryJobDone(R);
+    expect(row()).toMatchObject({ status: "error", markdown: before });
+    expect(row().error).toContain("## In het kort");
+    startExamSummary(R, { generate: async () => ({ markdown: "# Titel\n## In het kort\n- x\n\n## Verwarbaar\n- y", provider: "p", model: "m" }) });
+    await summaryJobDone(R);
+    spy.mockRestore();
+    expect(row().error).toContain("H1");
+    expect(row().markdown).toBe(before);
+  });
+
+  test("a throwing upsert does not leave the reader locked", () => {
+    expect(() => startExamSummary("es-no-such-reader")).toThrow();
+    expect(() => startExamSummary("es-no-such-reader")).toThrow(); // not "false": the lock was never taken
   });
 
   test("trimLessonTexts drops whole lessons from the end", () => {

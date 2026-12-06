@@ -13,17 +13,18 @@ import { parseKmTable } from "./parse";
 export type { DpdKm } from "../../../shared/km";
 export { DpdError, type DpdErrorKind } from "./http";
 export { normalizeDpdLink } from "./link";
-export { requestDpdLink } from "./login";
 export { parseKmTable } from "./parse";
 
+const LOGIN_URL = `${DPD_ORIGIN}/auth/login?ReturnUrl=%2F`;
 const DEFAULT_TIMEOUT_MS = 30_000;
+const LINK_TIMEOUT_MS = 20_000;
 const LOGOUT_TIMEOUT_MS = 5_000;
 const MAX_REDIRECTS = 3;
 
 export interface DpdDeps {
   fetch?: typeof fetch;
   WebSocket?: typeof WebSocket;
-  /** Overall limit for the whole import; default 30 s. */
+  /** Overall limit for the whole flow; default 30 s for an import, 20 s for a link request. */
   timeoutMs?: number;
   /** Raw hub frames, for scripts/dpd/record.ts. They hold session data: never log them. */
   onFrame?: FrameLog;
@@ -67,34 +68,23 @@ function toDpdError(e: unknown): DpdError {
   return new DpdError("changed", "unexpected data from DPD");
 }
 
-/**
- * Signs in with a magic login link, opens the results page's circuit, picks the
- * newest semester, expands every Kennismeting and parses the table. Always
- * closes the circuit and sends the logout (without waiting for its answer).
- * Throws DpdError. Callers log only `kind`: never the message's cause, link or cookie.
- */
-export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise<DpdKm[]> {
-  const magic = normalizeDpdLink(link);
-  if (!magic) throw new DpdError("expired", "not a DPD login link");
+/** A flow's HTTP state, and a way to open a page's circuit that `inSession` closes afterwards. */
+interface Session {
+  http: DpdHttpOptions;
+  openCircuit(pageUri: string, html: string): Promise<Circuit>;
+}
 
+/**
+ * Runs `work` within the overall limit, then always closes the circuit and calls `after`
+ * (which must not wait: the limit holds). Throws DpdError with a fixed label.
+ */
+async function inSession<T>(deps: DpdDeps, defaultTimeoutMs: number, work: (s: Session) => Promise<T>, after?: (http: DpdHttpOptions) => void): Promise<T> {
   const abort = new AbortController();
   const http: DpdHttpOptions = { fetch: deps.fetch, jar: new CookieJar(), signal: abort.signal };
   let hub: BlazorHub | undefined;
 
-  const run = async (): Promise<DpdKm[]> => {
-    await signIn(http, magic);
-
-    const page = await dpdRequest(http, `${DPD_ORIGIN}/`, "start page");
-    if (page.status >= 300 && page.status < 400) {
-      discard(page);
-      throw new DpdError("expired", "start page sent us to the login page");
-    }
-    if (page.status !== 200) {
-      discard(page);
-      throw statusError(page, "start page");
-    }
-    const { markers, state } = readComponents(await readText(page, "start page"));
-
+  const openCircuit = async (pageUri: string, html: string): Promise<Circuit> => {
+    const { markers, state } = readComponents(html);
     hub = new BlazorHub({
       origin: DPD_ORIGIN,
       cookie: http.jar.header(),
@@ -106,13 +96,11 @@ export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise
     });
     const circuit = new Circuit(hub, abort.signal, deps.stepMs);
     await hub.connect();
-    await circuit.start(`${DPD_ORIGIN}/`, markers, state);
-    await circuit.chooseNewestSemester();
-    await circuit.expandKms();
-    return parseKmTable(circuit.dom.root);
+    await circuit.start(pageUri, markers, state);
+    return circuit;
   };
 
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? defaultTimeoutMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -120,18 +108,72 @@ export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise
       reject(new DpdError("unavailable", `no answer within ${timeoutMs} ms`));
     }, timeoutMs);
   });
-  const work = run();
-  work.catch(() => {}); // after a timeout the abort unwinds it; its error no longer matters
+  const running = work({ http, openCircuit });
+  running.catch(() => {}); // after a timeout the abort unwinds it; its error no longer matters
 
   try {
-    return await Promise.race([work, timeout]);
+    return await Promise.race([running, timeout]);
   } catch (e) {
     throw abort.signal.aborted ? new DpdError("unavailable", `no answer within ${timeoutMs} ms`) : toDpdError(e);
   } finally {
     clearTimeout(timer);
     abort.abort();
     hub?.close();
-    // Not awaited, so the overall limit holds; the request itself starts right here.
-    if (http.jar.has("ap-auth")) void logout({ ...http, signal: undefined });
+    after?.(http);
   }
+}
+
+/**
+ * Asks DPD to email a magic login link to `email`: opens the login page's circuit,
+ * fills in the form and submits it, the way a browser does. DPD answers the same
+ * whether or not it knows the address. Calling this for real sends an email.
+ * Throws DpdError. Callers log only `kind`: never the address.
+ */
+export async function requestDpdLink(email: string, deps: DpdDeps = {}): Promise<void> {
+  await inSession(deps, LINK_TIMEOUT_MS, async ({ http, openCircuit }) => {
+    const page = await dpdRequest(http, LOGIN_URL, "login page");
+    if (page.status !== 200) {
+      discard(page);
+      throw statusError(page, "login page");
+    }
+    const circuit = await openCircuit(LOGIN_URL, await readText(page, "login page"));
+    await circuit.requestLoginLink(email);
+  });
+}
+
+/**
+ * Signs in with a magic login link, opens the results page's circuit, picks the
+ * newest semester, expands every Kennismeting and parses the table. Always
+ * closes the circuit and sends the logout (without waiting for its answer).
+ * Throws DpdError. Callers log only `kind`: never the message's cause, link or cookie.
+ */
+export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise<DpdKm[]> {
+  const magic = normalizeDpdLink(link);
+  if (!magic) throw new DpdError("expired", "not a DPD login link");
+
+  return inSession(
+    deps,
+    DEFAULT_TIMEOUT_MS,
+    async ({ http, openCircuit }) => {
+      await signIn(http, magic);
+
+      const page = await dpdRequest(http, `${DPD_ORIGIN}/`, "start page");
+      if (page.status >= 300 && page.status < 400) {
+        discard(page);
+        throw new DpdError("expired", "start page sent us to the login page");
+      }
+      if (page.status !== 200) {
+        discard(page);
+        throw statusError(page, "start page");
+      }
+      const circuit = await openCircuit(`${DPD_ORIGIN}/`, await readText(page, "start page"));
+      await circuit.chooseNewestSemester();
+      await circuit.expandKms();
+      return parseKmTable(circuit.dom.root);
+    },
+    // Not awaited, so the overall limit holds; the request itself starts right here.
+    (http) => {
+      if (http.jar.has("ap-auth")) void logout({ ...http, signal: undefined });
+    },
+  );
 }

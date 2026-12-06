@@ -327,20 +327,30 @@ describe("secrets never leak into errors or the console", () => {
   });
 
   test("failing requestDpdLink flows", async () => {
-    const f = (h: () => Response | Promise<Response>) => (async () => h()) as unknown as typeof fetch;
+    const page = () => new Response(START_PAGE, { status: 200, headers: { "Content-Type": "text/html" } });
+    const http = (login: () => Response | Promise<Response>) =>
+      (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/auth/login")) return login();
+        if (url.includes("/_blazor/negotiate"))
+          return Response.json({ negotiateVersion: 1, connectionToken: CONN, availableTransports: [{ transport: "WebSockets", transferFormats: ["Text", "Binary"] }] });
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
     const errors: DpdError[] = [];
-    for (const impl of [
-      f(() => Promise.reject(new TypeError(`could not send ${EMAIL}`))),
-      f(() => new Response("<html>no token</html>", { status: 200 })),
-      f(() => new Response("down", { status: 503 })),
-    ]) {
+    for (const [login, server] of [
+      [() => Promise.reject(new TypeError(`could not send ${EMAIL}`)), scriptedServer(() => {})],
+      [() => new Response("<html>no components SERVERTEXT</html>", { status: 200 }), scriptedServer(() => {})],
+      [() => new Response("down", { status: 503 }), scriptedServer(() => {})],
+      [page, scriptedServer((ws, t) => t === "StartCircuit" && ws.deliver(serverFrame([3, {}, "0", 1, `SERVERTEXT exception for ${EMAIL}`])))],
+    ] as const) {
       try {
-        await requestDpdLink(EMAIL, impl);
+        await requestDpdLink(EMAIL, { fetch: http(login), WebSocket: fakeWebSocket(server).WebSocket });
       } catch (e) {
         errors.push(e as DpdError);
       }
     }
-    expect(errors.map((e) => e.kind)).toEqual(["unavailable", "changed", "unavailable"]);
+    expect(errors.map((e) => e.kind)).toEqual(["unavailable", "changed", "unavailable", "changed"]);
     assertClean(errors);
   });
+
 });

@@ -187,6 +187,26 @@ export class Circuit {
     throw changed(`no ${what}`);
   }
 
+  /**
+   * Fills in and submits the login page's form, like a browser does: the form lives in
+   * an interactive component, so DPD only handles it over the circuit (a plain POST is
+   * ignored). Resolves once DPD shows its confirmation ("Als het adres bij ons bekend is…").
+   */
+  async requestLoginLink(email: string): Promise<void> {
+    const findForm = () => find(this.dom.root, (n) => n.tag === "form" && !!n.handlers.submit);
+    const findEmail = () => find(this.dom.root, (n) => n.tag === "input" && n.attrs.name === "Model.Email" && !!n.handlers.change);
+    await this.expect(() => findForm() && findEmail(), "login form");
+    await this.settle();
+    const input = findEmail();
+    if (!input) throw changed("email field disappeared");
+    await this.dispatch(input, "change", { value: email }, email);
+    const form = findForm();
+    if (!form) throw changed("login form disappeared");
+    // blazor.web.js sends blank event args for submit.
+    await this.dispatch(form, "submit", {});
+    await this.expect(() => find(this.dom.root, (n) => /\balert-success\b/.test(n.attrs.class ?? "")), "login link confirmation");
+  }
+
   /** Picks the newest semester in the select and waits for the results table. */
   async chooseNewestSemester(): Promise<void> {
     const findSelect = () => find(this.dom.root, (n) => n.tag === "select" && !!n.handlers.change);

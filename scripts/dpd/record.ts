@@ -3,6 +3,10 @@
 //
 //   DPD_LINK=<magic link> bun scripts/dpd/record.ts --out <frames.json> [--html <dom.html>]
 //   bun scripts/dpd/record.ts --out <frames.json> --link-file <file> [--html <dom.html>]
+//   bun scripts/dpd/record.ts --out <frames.json> --login-email <address> [--html <dom.html>]
+//
+// --login-email records the login page instead: it submits the form, so DPD mails a
+// link to that address if it knows it. Use a reserved address (…@example.com) for fixtures.
 //
 // Name the files <name>.dpd-recording.json / .dpd-recording.html, or keep them
 // in scripts/dpd/: .gitignore keeps those out of commits.
@@ -16,7 +20,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { decode } from "@msgpack/msgpack";
 import { BlazorDom, toHtml } from "../../server/lib/dpd/dom";
-import { DpdError, fetchDpdResults } from "../../server/lib/dpd/index";
+import { DpdError, fetchDpdResults, requestDpdLink } from "../../server/lib/dpd/index";
 import { decodeHubMessage } from "../../server/lib/dpd/msgpack-hub";
 import { decodeRenderBatch } from "../../server/lib/dpd/render-batch";
 
@@ -30,10 +34,11 @@ if (!out) {
   console.error("usage: record.ts --out <frames.json> [--link-file <file>] [--html <dom.html>]  (or set DPD_LINK)");
   process.exit(2);
 }
+const loginEmail = opt("--login-email");
 const linkFile = opt("--link-file");
 const link = (linkFile ? readFileSync(linkFile, "utf8") : (process.env.DPD_LINK ?? "")).trim();
-if (!link) {
-  console.error("no link: set DPD_LINK or pass --link-file");
+if (!link && !loginEmail) {
+  console.error("no link: set DPD_LINK or pass --link-file (or record the login page with --login-email)");
   process.exit(2);
 }
 
@@ -71,8 +76,13 @@ function replayDom(): BlazorDom {
 }
 
 try {
-  const kms = await fetchDpdResults(link, { onFrame: log });
-  console.log(`Kennismetingen: ${kms.length}, subject rows: ${kms.reduce((n, k) => n + k.subjects.length, 0)}`);
+  if (loginEmail) {
+    await requestDpdLink(loginEmail, { onFrame: log });
+    console.log("login form submitted, DPD confirmed");
+  } else {
+    const kms = await fetchDpdResults(link, { onFrame: log });
+    console.log(`Kennismetingen: ${kms.length}, subject rows: ${kms.reduce((n, k) => n + k.subjects.length, 0)}`);
+  }
 } catch (e) {
   console.error(e instanceof DpdError ? `failed: ${e.kind}` : "failed: unexpected error");
   process.exitCode = 1;

@@ -194,6 +194,27 @@ The login form was never POSTed and no email was requested. In total there were
 - 3 for a first authenticated run, which hit the `change` args error;
 - 4 for the final run (page, negotiate, WebSocket, logout).
 
+## Requesting a login link (fixed after release)
+
+The login form lives in an interactive server component. A plain form POST
+(`_handler=LoginForm`, antiforgery token, `Model.Email`) didn't error but no
+mail ever arrived (v1.3.0, reported by Silke). A browser submits it over the circuit:
+
+1. GET `/auth/login?ReturnUrl=%2F` (sets the antiforgery cookie), start its circuit.
+2. `change` on `input[name="Model.Email"]` with `{value}` and `eventFieldInfo`.
+3. `submit` on the `<form>` with blank args `{}`.
+4. DPD renders `div.alert.alert-success`: "Als het adres bij ons bekend is,
+   sturen we een inloglink." The same text appears for unknown addresses.
+
+`tests/fixtures/dpd/login-session.json` records this flow with the reserved
+address `noreply@example.com` (`record.ts --login-email`), redacted as below.
+
+## Kennismetingen not taken
+
+DPD greys out a Kennismeting the student didn't take: every total cell of
+its row has `background-color:lightgrey` (its subject rows have no colour),
+and the cells read `0 (n)`. The parser reports this as `missed`.
+
 ## Redaction of the fixtures
 
 The fixtures contain no cookies and no connection token (the WebSocket URL is

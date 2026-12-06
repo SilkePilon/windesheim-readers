@@ -1,7 +1,12 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { activeKm, kmCards, kmQuestionIds, kmView } from "../lib/km";
+import { env } from "../env";
+import { activeKm, getKmSettings, kmCards, kmQuestionIds, kmView } from "../lib/km";
+import { DpdError, normalizeDpdLink } from "../lib/dpd";
+import { clearDpd, dpdClient, loadDpdResults, saveDpdResults } from "../lib/dpd-import";
+import { reportDpdChanged } from "../lib/feedback-store";
+import { tooManyRequests, type RateLimitMiddleware } from "../lib/rate-limit";
 import { visibleReader } from "../lib/visibility";
 import { shuffle } from "../lib/answers";
 import { dayKey } from "../lib/time";
@@ -15,9 +20,74 @@ import type { QuestEvent } from "../../shared/quests";
 
 type KmQ = { id: string; readerId: string; activity: Activity | null };
 
+/** Counts a hit on one of the DPD limits (run inline, after validation); the 429 response, or null to go on. */
+function overLimit(c: Context, mw: RateLimitMiddleware, key: string): Response | null {
+  if (env.rateLimitDisabled) return null;
+  const r = mw.limiter.hit(key);
+  return r.ok ? null : tooManyRequests(c, r.retryAfterMs / 1000);
+}
+
+/**
+ * The answer to a failed DPD call. Logs a fixed line with the error kind only: never the error
+ * itself, whose message or cause may hold DPD's text. A changed DPD page also tells the admins.
+ */
+function dpdFailed(c: Context, step: "request" | "import", e: unknown) {
+  const kind = e instanceof DpdError ? e.kind : "error";
+  console.warn(`[dpd] ${step} failed: ${kind}`);
+  if (kind === "changed") {
+    reportDpdChanged();
+    return c.json({ error: "changed" }, 503);
+  }
+  if (kind === "expired" && step === "import") return c.json({ error: "expired" }, 410);
+  return c.json({ error: "unavailable" }, 502);
+}
+
+const dpdDisabled = (c: Context) => c.json({ error: "DISABLED" }, 503);
+
 export const km = new Hono<AppEnv>()
   .use(requireUser)
   .get("/km", async (c) => c.json(await kmView(c.get("user"))))
+
+  /** Asks DPD to email a login link to a Windesheim address (always `ok`, whatever DPD knows of it). */
+  .post("/km/dpd/request", async (c) => {
+    const u = c.get("user");
+    const { email } = input.dpdRequest.parse(await c.req.json());
+    if (!getKmSettings().dpdImport) return dpdDisabled(c);
+    const emailKey = `e:${new Bun.CryptoHasher("sha256").update(email).digest("hex")}`;
+    const limited = overLimit(c, limits.dpdRequest, `u:${u.id}`) ?? overLimit(c, limits.dpdRequestEmail, emailKey);
+    if (limited) return limited;
+    db.update(schema.user).set({ dpdEmail: email }).where(eq(schema.user.id, u.id)).run();
+    try {
+      await dpdClient.requestDpdLink(email);
+    } catch (e) {
+      return dpdFailed(c, "request", e);
+    }
+    return c.json({ ok: true });
+  })
+
+  /** Signs in to DPD with the pasted link (used once, never stored) and replaces the user's scores. */
+  .post("/km/dpd/import", async (c) => {
+    const u = c.get("user");
+    const link = normalizeDpdLink(input.dpdImport.parse(await c.req.json()).link);
+    if (!link) return c.json({ error: "BAD_LINK" }, 400);
+    if (!getKmSettings().dpdImport) return dpdDisabled(c);
+    const limited = overLimit(c, limits.dpdImport, `u:${u.id}`);
+    if (limited) return limited;
+    let kms;
+    try {
+      kms = await dpdClient.fetchDpdResults(link);
+    } catch (e) {
+      return dpdFailed(c, "import", e);
+    }
+    saveDpdResults(u.id, kms, new Date());
+    return c.json(loadDpdResults(u.id) ?? { fetchedAt: Date.now(), kms: [] });
+  })
+
+  /** Deletes the user's DPD scores and address. */
+  .delete("/km/dpd", (c) => {
+    clearDpd(c.get("user").id);
+    return c.json({ ok: true });
+  })
 
   /** The reader's exam summary; served whenever one exists (a failed regeneration keeps the old text). */
   .get("/readers/:id/exam-summary", async (c) => {

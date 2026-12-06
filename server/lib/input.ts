@@ -80,6 +80,20 @@ export const kmPractice = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("wrong") }).strict(),
   z.object({ kind: z.literal("ids"), ids: z.array(id).min(1).max(200) }).strict(),
 ]);
+/** POST /km/dpd/request: a DPD (staff-style) Windesheim address, trimmed and lowercased. */
+export const dpdRequest = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(LIMITS.email.max)
+      .pipe(z.email())
+      .refine((e) => e.endsWith("@windesheim.nl"), "Must be a @windesheim.nl address"),
+  })
+  .strict();
+/** POST /km/dpd/import: what the student pasted (checked by normalizeDpdLink). */
+export const dpdImport = z.object({ link: z.string().max(4000) }).strict();
 export const quizSubmit = z.object({ sessionId: id }).strict();
 export const review = z.object({ flashcardId: id, rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) }).strict();
 export const audioProgress = z

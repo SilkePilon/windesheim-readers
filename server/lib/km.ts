@@ -3,12 +3,15 @@ import { db, schema } from "../db";
 import { shuffle } from "./answers";
 import { episodeTotalMs, LISTENED_SHARE } from "./visibility";
 import { daysBetween, dayKey, startOfDay } from "./time";
+import { loadDpdResults } from "./dpd-import";
 import {
+  ACTIVITIES,
   ACTIVITY_NAME,
   pickActiveKm,
   subjectCode,
   weakCells,
   type Activity,
+  type DpdKm,
   type KmCell,
   type KmEpisodes,
   type KmView,
@@ -27,9 +30,9 @@ export function getKmSettings(): KmSettings {
   const row = db.select({ value: schema.setting.value }).from(schema.setting).where(eq(schema.setting.key, KM_KEY)).get();
   try {
     const v = row ? (JSON.parse(row.value) as Partial<KmSettings>) : {};
-    return { dpdImport: v.dpdImport === true };
+    return { dpdImport: v.dpdImport !== false };
   } catch {
-    return { dpdImport: false };
+    return { dpdImport: true };
   }
 }
 
@@ -72,7 +75,41 @@ export function activeKm(now = new Date()) {
   return pickActiveKm(db.select().from(schema.kennismeting).all(), startOfDay(now).getTime());
 }
 
+type WeakCell = KmView["weak"]["cells"][number];
+
+/**
+ * Weak spots from the latest DPD KM with any answers: its subject rows mapped to the (visible)
+ * KM readers by `dpdSubject` (trimmed, case-insensitive). `count` is how many KM questions that
+ * reader x activity has here. Empty when nothing maps or nothing is weak.
+ */
+function dpdWeakCells(kms: DpdKm[], readers: KmView["readers"], cells: KmCell[]): WeakCell[] {
+  const latest = kms
+    .filter((k) => Object.values(k.totals).some((t) => t && t.total > 0))
+    .sort((a, b) => b.km - a.km)[0];
+  if (!latest) return [];
+  const norm = (s: string) => s.trim().toLowerCase();
+  const bySubject = new Map<string, KmView["readers"][number]>();
+  for (const r of readers) if (!bySubject.has(norm(r.subject))) bySubject.set(norm(r.subject), r);
+  const candidates: { key: string; correct: number; total: number }[] = [];
+  for (const s of latest.subjects) {
+    const reader = bySubject.get(norm(s.subject));
+    if (!reader) continue;
+    for (const a of ACTIVITIES) {
+      const c = s.cells[a];
+      if (c) candidates.push({ key: `${reader.readerId}|${a}`, correct: c.correct, total: c.total });
+    }
+  }
+  return weakCells(candidates, 2, 3).map((key) => {
+    const [readerId, activity] = key.split("|") as [string, Activity];
+    const reader = readers.find((r) => r.readerId === readerId)!;
+    const count = cells.find((c) => c.readerId === readerId && c.activity === activity)?.total ?? 0;
+    return { readerId, activity, label: `${reader.code} · ${ACTIVITY_NAME[activity]}`, count };
+  });
+}
+
 export async function kmView(user: User, now = new Date()): Promise<KmView> {
+  const dpd = loadDpdResults(user.id);
+  const dpdEmail = db.select({ e: schema.user.dpdEmail }).from(schema.user).where(eq(schema.user.id, user.id)).get()?.e ?? null;
   const empty: KmView = {
     km: null,
     readers: [],
@@ -82,7 +119,8 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     lastCorrect: 0,
     totalQuestions: 0,
     weak: { source: "practice", cells: [] },
-    dpd: null,
+    dpd,
+    dpdEmail,
     dpdImport: getKmSettings().dpdImport,
     summaries: [],
     episodes: [],
@@ -145,6 +183,8 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     return { readerId, activity, label: `${byReader.get(readerId)!.code} · ${ACTIVITY_NAME[activity]}`, count: cell.total };
   });
 
+  const dpdWeak = dpd ? dpdWeakCells(dpd.kms, readers, cells) : [];
+
   const visibleIds = readers.map((r) => r.readerId);
   const withSummary = visibleIds.length
     ? new Set(
@@ -164,7 +204,7 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     practised,
     lastCorrect,
     totalQuestions,
-    weak: { source: "practice", cells: weak },
+    weak: dpdWeak.length ? { source: "dpd", cells: dpdWeak } : { source: "practice", cells: weak },
     summaries: visibleIds.filter((id) => withSummary.has(id)),
     episodes,
     resume,

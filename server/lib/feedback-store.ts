@@ -2,10 +2,12 @@
  * Screenshots of feedback reports: UPLOAD_DIR/feedback/<id>.<ext>. Only images whose magic
  * bytes say PNG, JPEG or WebP are stored, file names are checked before any path is built,
  * and a retention sweep deletes old screenshots of finished reports.
+ * Also the server's own reports (reportDpdChanged).
  */
 import { mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { and, eq, isNotNull, lte } from "drizzle-orm";
+import { nanoid } from "nanoid";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { HOUR } from "./rate-limit";
@@ -106,4 +108,48 @@ export async function sweepFeedbackScreenshots(now = Date.now()): Promise<number
     cleared++;
   }
   return cleared;
+}
+
+export const DPD_CHANGED_MESSAGE = "DPD-import: de pagina van DPD is veranderd; ophalen werkt niet.";
+let lastDpdChangedReport = -Infinity;
+
+/**
+ * Tells the admins (in the feedback inbox) that DPD's pages changed and importing broke. At most
+ * one report an hour, so one change doesn't flood the inbox. Holds no user, email, link, token,
+ * cookie, score or DPD text: only a fixed message.
+ */
+export function reportDpdChanged(now = Date.now()): void {
+  if (now - lastDpdChangedReport < HOUR) return;
+  lastDpdChangedReport = now;
+  const at = new Date(now);
+  try {
+    db.insert(schema.feedback)
+      .values({
+        id: nanoid(),
+        userId: null,
+        type: "bug",
+        message: DPD_CHANGED_MESSAGE,
+        context: {
+          path: "/km",
+          appVersion: "server",
+          userAgent: "server",
+          browser: "server",
+          viewport: "-",
+          locale: "nl",
+          theme: "-",
+          standalone: false,
+          error: { message: "DPD changed", status: 503, code: "dpd_changed" },
+        },
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+  } catch {
+    console.error("[feedback] could not save the DPD report");
+  }
+}
+
+/** Forgets the last report time (tests). */
+export function resetDpdChangedReports() {
+  lastDpdChangedReport = -Infinity;
 }

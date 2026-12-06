@@ -134,7 +134,7 @@ describe("GET /km", () => {
       source: "practice",
       cells: [{ readerId: RS[0], activity: "analyseren", label: "IN · Analyseren", count: 4 }],
     });
-    expect(s).toMatchObject({ dpd: null, dpdImport: false, summaries: [], resume: null });
+    expect(s).toMatchObject({ dpd: null, dpdEmail: null, dpdImport: true, summaries: [], resume: null });
     expect(s.episodes.every((e: any) => e.episodes.length === 0)).toBe(true);
     // other users are unaffected
     expect((await get("admin")).practised).toBe(0);

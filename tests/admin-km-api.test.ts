@@ -141,12 +141,12 @@ describe("admin kennismetingen API", () => {
   });
 
   test("PUT /settings round-trips", async () => {
+    expect((await list()).dpdImport).toBe(true); // on by default
+    expect((await call("admin", "/settings", { dpdImport: false }, "PUT")).status).toBe(200);
     expect((await list()).dpdImport).toBe(false);
-    expect((await call("admin", "/settings", { dpdImport: true }, "PUT")).status).toBe(200);
-    expect((await list()).dpdImport).toBe(true);
     expect((await call("admin", "/settings", { dpdImport: "x" }, "PUT")).status).toBe(400);
-    await call("admin", "/settings", { dpdImport: false }, "PUT");
-    expect((await list()).dpdImport).toBe(false);
+    await call("admin", "/settings", { dpdImport: true }, "PUT");
+    expect((await list()).dpdImport).toBe(true);
   });
 
   test("a non-midnight date is stored as Amsterdam midnight (POST and PATCH)", async () => {

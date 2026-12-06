@@ -121,6 +121,8 @@ export interface KmView {
   totalQuestions: number;
   weak: { source: "dpd" | "practice"; cells: { readerId: string; activity: Activity; label: string; count: number }[] };
   dpd: null | { fetchedAt: number; kms: DpdKm[] };
+  /** The address last used for a DPD import, to prefill the dialog. */
+  dpdEmail: string | null;
   dpdImport: boolean;
   summaries: string[];
   episodes: KmEpisodes[];

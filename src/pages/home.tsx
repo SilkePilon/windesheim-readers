@@ -10,8 +10,8 @@ import { ContinueCard } from "@/components/home/continue-card";
 import { LessonList } from "@/components/home/lesson-list";
 import { ReaderSwitcher } from "@/components/home/reader-switcher";
 import { StatsCard } from "@/components/home/stats-card";
-import { useLeaderboard, useMe, useReaderLearn, useReaders } from "@/lib/queries";
-import { ReaderHomeCard, ReaderHomeCardSkeleton } from "@/components/reader-learn/home-card";
+import { useKm, useLeaderboard, useMe, useReaders } from "@/lib/queries";
+import { KmHomeCard } from "@/components/km/km-home-card";
 import type { LeaderboardEntry } from "@/lib/types";
 import { pathNodes } from "@shared/path";
 import { storageGet, storageSet } from "@/lib/storage";
@@ -20,13 +20,16 @@ import { cn } from "@/lib/utils";
 const READER_KEY = "wr.home.reader";
 
 /**
- * Home: the selected reader's next lesson, "learn the whole reader" and every lesson by
+ * Home: the selected reader's next lesson, the active KM and every lesson by
  * week, with stats, quests and the week board beside it on desktop (below on phones).
  */
 export default function HomePage() {
   const { t } = useTranslation();
   const { data: me } = useMe();
   const { data: readers, isLoading } = useReaders();
+  // Without a KM the card renders nothing, so the continue card takes the whole row.
+  const km = useKm();
+  const showKm = km.isPending || !!km.data?.km;
   const [picked, setPicked] = useState(() => storageGet(READER_KEY));
   if (!me || isLoading) return <PageSpinner />;
 
@@ -78,9 +81,9 @@ export default function HomePage() {
             </Card>
           ) : (
             <>
-              <div className="grid gap-4 md:grid-cols-2 md:gap-5">
+              <div className={cn("grid gap-4 md:gap-5", showKm && "md:grid-cols-2")}>
                 <ContinueCard node={current} />
-                <ReaderLearnCard readerId={reader.id} />
+                {showKm && <KmHomeCard className="h-full" />}
               </div>
               <LessonList groups={groups} />
             </>
@@ -95,13 +98,6 @@ export default function HomePage() {
       <InstallNudge />
     </div>
   );
-}
-
-/** "De hele reader leren" for the selected reader: a same-size skeleton while loading, nothing on an error. */
-function ReaderLearnCard({ readerId }: { readerId: string }) {
-  const { data, isPending } = useReaderLearn(readerId);
-  if (!data && !isPending) return null;
-  return data ? <ReaderHomeCard data={data} className="h-full" /> : <ReaderHomeCardSkeleton />;
 }
 
 function WeekBoard({ className }: { className?: string }) {

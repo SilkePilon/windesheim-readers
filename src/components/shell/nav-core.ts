@@ -1,10 +1,10 @@
 // Pure nav data and helpers: no i18n/DOM imports, so bun test can load them.
-import { House, Info, Layers, Shield, Trophy, User, Zap, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, House, Info, Layers, Shield, Trophy, User, Zap, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   to: string;
   /** i18n key under `nav.` */
-  key: "path" | "review" | "battle" | "leaderboard" | "profile" | "about" | "admin";
+  key: "path" | "km" | "review" | "battle" | "leaderboard" | "profile" | "about" | "admin";
   icon: LucideIcon;
   /** Count shown as a badge on the icon (0 = no badge). */
   badge?: number;
@@ -12,6 +12,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", key: "path", icon: House },
+  { to: "/km", key: "km", icon: ClipboardCheck },
   { to: "/review", key: "review", icon: Layers },
   { to: "/battle", key: "battle", icon: Zap },
   { to: "/leaderboard", key: "leaderboard", icon: Trophy },
@@ -20,7 +21,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const ADMIN_ITEM: NavItem = { to: "/admin", key: "admin", icon: Shield };
 
-/** Desktop rail only: the phone dock keeps its five tabs. */
+/** Desktop rail only: the phone dock keeps its six tabs. */
 export const ABOUT_ITEM: NavItem = { to: "/about", key: "about", icon: Info };
 
 /** Rail items: About goes before the admin item (which sits below a divider), or last without one. */

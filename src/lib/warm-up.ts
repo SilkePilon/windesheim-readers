@@ -10,6 +10,7 @@ export const PAGE_LOADERS = {
   leaderboard: () => import("@/pages/leaderboard"),
   profile: () => import("@/pages/profile"),
   battle: () => import("@/pages/battle"),
+  km: () => import("@/pages/km"),
   readerLearn: () => import("@/pages/reader-learn"),
   readerEpisode: () => import("@/pages/reader-episode"),
   readerSession: () => import("@/pages/reader-session"),

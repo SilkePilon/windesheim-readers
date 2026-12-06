@@ -10,6 +10,18 @@ export interface BadgeStatus {
   progress?: { value: number; target: number };
 }
 import type { QuestId } from "@shared/quests";
+import type { Activity } from "@shared/km";
+
+export type { Activity, DpdKm, KmCell, KmEpisodes, KmReader, KmView } from "@shared/km";
+
+/** POST /km/practice: which KM questions a practice round draws (see server/lib/input.ts `kmPractice`). */
+export type KmPracticeBody =
+  | { kind: "proef" }
+  | { kind: "cell"; readerId: string; activity: Activity }
+  | { kind: "reader"; readerId: string }
+  | { kind: "weak" }
+  | { kind: "wrong" }
+  | { kind: "ids"; ids: string[] };
 
 export interface Me {
   user: {

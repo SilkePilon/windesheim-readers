@@ -3,7 +3,7 @@ import { ADMIN_ITEM, NAV_ITEMS, badgeLabelKey, isNavActive, railItems } from "..
 
 describe("railItems", () => {
   test("adds About after the student items", () => {
-    expect(railItems(NAV_ITEMS).map((i) => i.key)).toEqual(["path", "review", "battle", "leaderboard", "profile", "about"]);
+    expect(railItems(NAV_ITEMS).map((i) => i.key)).toEqual(["path", "km", "review", "battle", "leaderboard", "profile", "about"]);
   });
   test("puts About before the admin item", () => {
     expect(railItems([...NAV_ITEMS, ADMIN_ITEM]).map((i) => i.key).slice(-2)).toEqual(["about", "admin"]);
@@ -13,6 +13,11 @@ describe("railItems", () => {
   });
   test("About is active on /about", () => {
     expect(isNavActive("/about", "/about")).toBe(true);
+  });
+  test("KM is active on /km and below it", () => {
+    expect(isNavActive("/km", "/km")).toBe(true);
+    expect(isNavActive("/km", "/km/oefenen")).toBe(true);
+    expect(isNavActive("/km", "/kmx")).toBe(false);
   });
 });
 

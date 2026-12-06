@@ -31,8 +31,8 @@ export function AppLayout({ children }: { children?: ReactNode }) {
     [],
   );
   const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
-  // Home and admin use the desktop width; other pages keep a reading column.
-  const width = pathname === "/" ? "max-w-7xl" : isAdminPage ? "max-w-6xl" : "max-w-5xl";
+  // Home, the KM page (table + practice column) and admin use the desktop width; other pages keep a reading column.
+  const width = pathname === "/" || pathname === "/km" ? "max-w-7xl" : isAdminPage ? "max-w-6xl" : "max-w-5xl";
 
   return (
     <div className="min-h-dvh">

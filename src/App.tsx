@@ -15,6 +15,7 @@ const ReviewPage = lazy(PAGE_LOADERS.review);
 const LeaderboardPage = lazy(PAGE_LOADERS.leaderboard);
 const ProfilePage = lazy(PAGE_LOADERS.profile);
 const BattlePage = lazy(PAGE_LOADERS.battle);
+const KmPage = lazy(PAGE_LOADERS.km);
 const ReaderLearnPage = lazy(PAGE_LOADERS.readerLearn);
 const ReaderEpisodePage = lazy(PAGE_LOADERS.readerEpisode);
 const ReaderSessionPage = lazy(PAGE_LOADERS.readerSession);
@@ -93,6 +94,7 @@ export function App() {
         >
           <Route index element={<HomePage />} />
           <Route path="learn" element={<Navigate to="/" replace />} />
+          <Route path="km" element={<KmPage />} />
           <Route path="lesson/:id" element={<LessonPage />} />
           <Route path="reader/:id" element={<ReaderLearnPage />} />
           <Route path="reader/:id/episode/:week" element={<ReaderEpisodePage />} />

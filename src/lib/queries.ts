@@ -2,10 +2,11 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import { setLocale } from "./i18n";
-import type { BadgeStatus, Leaderboard, LessonAudio, LessonDetail, Me, ReaderConceptMap, ReaderLearn, ReaderWithLessons } from "./types";
+import type { BadgeStatus, KmView, Leaderboard, LessonAudio, LessonDetail, Me, ReaderConceptMap, ReaderLearn, ReaderWithLessons } from "./types";
 
 export const qk = {
   me: ["me"] as const,
+  km: ["km"] as const,
   readers: ["readers"] as const,
   lesson: (id: string) => ["lesson", id] as const,
   lessonAudio: (id: string) => ["lesson", id, "audio"] as const,
@@ -66,6 +67,11 @@ export function useConceptMap(readerId: string) {
   });
 }
 
+/** The active Kennismeting with this user's practice table (one cheap call; `km: null` without a KM). */
+export function useKm() {
+  return useQuery({ queryKey: qk.km, queryFn: () => api.get<KmView>("/km"), staleTime: 30_000 });
+}
+
 export function useLesson(id: string) {
   return useQuery({ queryKey: qk.lesson(id), queryFn: () => api.get<LessonDetail>(`/lessons/${id}`) });
 }
@@ -97,6 +103,8 @@ export function useInvalidateProgress() {
     void qc.invalidateQueries({ queryKey: ["lesson"] });
     void qc.invalidateQueries({ queryKey: ["reader"] });
     void qc.invalidateQueries({ queryKey: ["leaderboard"] });
+    // Lesson quizzes answer KM questions too, so the KM table follows.
+    void qc.invalidateQueries({ queryKey: qk.km });
   };
 }
 

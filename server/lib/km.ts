@@ -64,6 +64,11 @@ export async function kmQuestionIds(
   return rows;
 }
 
+/** The active KM (see pickActiveKm), or null when there is none. */
+export function activeKm(now = new Date()) {
+  return pickActiveKm(db.select().from(schema.kennismeting).all(), startOfDay(now).getTime());
+}
+
 export async function kmView(user: User, now = new Date()): Promise<KmView> {
   const empty: KmView = {
     km: null,

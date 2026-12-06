@@ -8,6 +8,7 @@ import { COUNT_MAX, COUNT_MIN, DEFAULT_BATTLE_SETTINGS, DIFFICULTIES, POINTS_MOD
 import { PROVIDERS, VOICE_PROVIDERS } from "../ai/providers";
 import { AI_DAILY_LIMIT_MAX } from "./ai-quota";
 import type { QuestionData } from "../db/schema";
+import { ACTIVITIES } from "../../shared/km";
 import { CONTROL } from "../../shared/control";
 import { CONCEPT_LIMITS } from "../../shared/concept-map";
 import { FEEDBACK_STATUSES, FEEDBACK_TYPES, GITHUB_URL } from "../../shared/feedback";
@@ -72,6 +73,14 @@ export function answerFor(type: QuestionData["type"]) {
 }
 
 export const quizCheck = z.object({ sessionId: id, answer: anyAnswer }).strict();
+export const kmPractice = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("proef") }).strict(),
+  z.object({ kind: z.literal("cell"), readerId: id, activity: z.enum(ACTIVITIES) }).strict(),
+  z.object({ kind: z.literal("reader"), readerId: id }).strict(),
+  z.object({ kind: z.literal("weak") }).strict(),
+  z.object({ kind: z.literal("wrong") }).strict(),
+  z.object({ kind: z.literal("ids"), ids: z.array(id).min(1).max(200) }).strict(),
+]);
 export const quizSubmit = z.object({ sessionId: id }).strict();
 export const sessionSubmit = z.object({ sessionId: id }).strict();
 export const review = z.object({ flashcardId: id, rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) }).strict();

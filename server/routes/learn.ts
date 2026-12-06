@@ -67,6 +67,8 @@ export interface QuizSession {
   graded?: Set<string>;
   /** Reader sessions are kept after submit (their open answers may still be graded) but can't be checked or submitted again. */
   submitted?: boolean;
+  /** KM practice sessions: the kennismeting they belong to (lessonId and readerId stay unset). */
+  kmId?: string;
 }
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000;
 const quizSessions = new Map<string, QuizSession>();
@@ -76,7 +78,7 @@ export function createQuizSession(
   lessonId: string | null,
   questionIds: string[],
   readerId?: string,
-  extra: Pick<QuizSession, "cards" | "quizCount" | "planKey" | "items"> = {},
+  extra: Pick<QuizSession, "cards" | "quizCount" | "planKey" | "items" | "kmId"> = {},
 ) {
   const cutoff = Date.now() - SESSION_TTL_MS;
   for (const [id, s] of quizSessions) if (s.createdAt < cutoff) quizSessions.delete(id);
@@ -92,6 +94,10 @@ export function findOpenReaderSession(userId: string, readerId: string, planKey:
     if (s.userId === userId && s.readerId === readerId && s.planKey === planKey && !s.submitted && s.createdAt >= cutoff) return { id, session: s };
   }
   return undefined;
+}
+
+export function deleteQuizSession(id: string) {
+  quizSessions.delete(id);
 }
 
 /** The session, or undefined when it doesn't exist or is older than 3 hours. */

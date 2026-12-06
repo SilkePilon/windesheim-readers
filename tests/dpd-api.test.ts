@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { websocket } from "@hono/bun";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 import { env } from "../server/env";
 import { startOfDay } from "../server/lib/time";
@@ -208,6 +208,18 @@ describe("kill switch", () => {
     expect(fetchCalls).toEqual([]);
     expect((await view("student")).dpdImport).toBe(false);
   });
+
+  test("off: earlier imports stay visible and can still be deleted", async () => {
+    expect((await doImport("student")).status).toBe(200);
+    setKmSettings({ dpdImport: false });
+    const v = await view("student");
+    expect(v.dpdImport).toBe(false);
+    expect(v.dpd).not.toBeNull();
+    expect(v.dpd.kms.map((k: DpdKm) => k.km)).toEqual([1, 2, 3]);
+    expect(await res(call("student", "DELETE", "/km/dpd"))).toEqual({ status: 200, json: { ok: true } });
+    expect((await view("student")).dpd).toBeNull();
+    expect(rows("student")).toHaveLength(0);
+  });
 });
 
 describe("POST /km/dpd/request", () => {
@@ -388,6 +400,86 @@ describe("DELETE /km/dpd", () => {
   });
 });
 
+describe("storage", () => {
+  test("a duplicate subject keeps its first cells; a subject named like the totals row is skipped", async () => {
+    nextFetch = async () => [
+      {
+        km: 5,
+        totals: cells({ analyseren: [1, 2] }),
+        subjects: [
+          { subject: "Software", cells: cells({ analyseren: [3, 4] }) },
+          { subject: "Software", cells: cells({ analyseren: [0, 9], ontwerpen: [2, 2] }) },
+          { subject: "__total__", cells: cells({ analyseren: [7, 7], adviseren: [7, 7] }) },
+        ],
+      },
+    ];
+    const r = await doImport("student");
+    expect(r.status).toBe(200);
+    expect(r.json.kms).toEqual([
+      {
+        km: 5,
+        totals: cells({ analyseren: [1, 2] }),
+        subjects: [{ subject: "Software", cells: cells({ analyseren: [3, 4], ontwerpen: [2, 2] }) }],
+      },
+    ]);
+    expect(rows("student")).toHaveLength(3);
+  });
+});
+
+/** Makes SQLite refuse a write with a real (drizzle-wrapped) query error, for the length of `fn`. */
+async function refusing(on: string, fn: () => Promise<void>) {
+  db.run(sql.raw(`CREATE TEMP TRIGGER dpdt_refuse ${on} BEGIN SELECT RAISE(ABORT, 'refused by test'); END`));
+  try {
+    await fn();
+  } finally {
+    db.run(sql`DROP TRIGGER IF EXISTS temp.dpdt_refuse`);
+  }
+}
+
+describe("DB failures", () => {
+  const SECRET_SUBJECT = "SECRETSUBJECTNAME";
+  const SECRET_SCORE = 98765;
+  const leaky = (text: string) => [SECRET_EMAIL, SECRET_SUBJECT, String(SECRET_SCORE), "SECRETTOKEN"].filter((x) => text.includes(x));
+
+  test("a failing write answers a bare 500 and logs neither the address nor the scores", async () => {
+    const from = out.length;
+    nextFetch = async () => [{ km: 1, totals: cells({ analyseren: [SECRET_SCORE, SECRET_SCORE] }), subjects: [{ subject: SECRET_SUBJECT, cells: cells({ analyseren: [1, 2] }) }] }];
+    const bodies: string[] = [];
+    await refusing(`BEFORE UPDATE OF dpd_email ON main."user"`, async () => {
+      const r = await request("student", SECRET_EMAIL);
+      expect(r).toEqual({ status: 500, json: { error: "INTERNAL" } });
+      bodies.push(JSON.stringify(r.json));
+    });
+    expect(requestCalls).toEqual([]); // nothing sent when the address couldn't be saved
+    seedOld("student");
+    await refusing("BEFORE INSERT ON main.dpd_result", async () => {
+      const r = await doImport("student");
+      expect(r).toEqual({ status: 500, json: { error: "INTERNAL" } });
+      bodies.push(JSON.stringify(r.json));
+    });
+    expect(rows("student").map(({ userId, ...r }) => r)).toEqual([OLD]); // rolled back
+    await refusing("BEFORE DELETE ON main.dpd_result", async () => {
+      const r = await res(call("student", "DELETE", "/km/dpd"));
+      expect(r).toEqual({ status: 500, json: { error: "INTERNAL" } });
+      bodies.push(JSON.stringify(r.json));
+    });
+    const logged = out.slice(from).join("\n");
+    expect(logged).toContain("[dpd] store failed");
+    expect(leaky(logged)).toEqual([]);
+    expect(leaky(bodies.join())).toEqual([]);
+  });
+
+  test("a report that couldn't be saved doesn't silence the next one", async () => {
+    nextFetch = async () => Promise.reject(fail("changed"));
+    await refusing("BEFORE INSERT ON main.feedback", async () => {
+      expect((await doImport("student")).status).toBe(503);
+    });
+    expect(reports()).toHaveLength(0);
+    expect((await doImport("student")).status).toBe(503);
+    expect(reports()).toHaveLength(1);
+  });
+});
+
 describe("privacy", () => {
   test("no admin route reads dpd_result", () => {
     const dir = join(import.meta.dir, "../server/routes");
@@ -399,7 +491,23 @@ describe("privacy", () => {
     }
   });
 
-  test("no secret reached the console, an error report or the results table", () => {
+  test("no secret reached the console, an error report or the results table", async () => {
+    // Its own traffic, so it also holds when run alone: every failure path, a success and a delete.
+    nextRequest = async () => Promise.reject(fail("changed"));
+    expect((await request("student", SECRET_EMAIL)).status).toBe(503);
+    nextRequest = async () => Promise.reject(new Error(`boom ${SECRET_EMAIL} ${SECRET_COOKIE}`));
+    expect((await request("student", SECRET_EMAIL)).status).toBe(502);
+    for (const kind of ["expired", "unavailable", "changed"] as const) {
+      nextFetch = async () => Promise.reject(fail(kind));
+      expect((await doImport("student")).status).not.toBe(200);
+    }
+    nextFetch = async () => Promise.reject(new Error(`odd ${SECRET_LINK} ${SECRET_CAUSE}`));
+    expect((await doImport("student")).status).toBe(502);
+    nextFetch = async () => KMS;
+    expect((await doImport("student", `${SECRET_LINK}\n`)).status).toBe(200);
+    expect((await call("student", "DELETE", "/km/dpd")).status).toBe(200);
+    expect((await doImport("student")).status).toBe(200);
+
     const logged = out.join("\n");
     expect(logged).toContain("[dpd]"); // the spy did see the failure lines
     for (const s of SECRETS) expect(logged).not.toContain(s);

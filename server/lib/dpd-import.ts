@@ -18,22 +18,32 @@ type Cells = DpdKm["totals"];
 const emptyCells = (): Cells => ({ analyseren: null, adviseren: null, ontwerpen: null, realiseren: null, manage_control: null });
 const isActivity = (a: string): a is Activity => (ACTIVITIES as readonly string[]).includes(a);
 
-/** Replaces all of a user's results in one transaction: one row per non-null cell, totals included. */
+/**
+ * Replaces all of a user's results in one transaction: one row per non-null cell, totals included.
+ * Rows are unique by (km, subject, activity): a DPD subject named like the reserved TOTAL is
+ * skipped (it would overwrite the KM's totals), and a subject DPD lists twice in one KM keeps
+ * its first cells. Every other cell is stored; nothing else is dropped.
+ * Throws on a DB error, whose message lists the scores: callers must not log or return it.
+ */
 export function saveDpdResults(userId: string, kms: DpdKm[], fetchedAt: Date) {
   const rows: (typeof schema.dpdResult.$inferInsert)[] = [];
+  const seen = new Set<string>();
   const add = (km: number, subject: string, cells: Cells) => {
     for (const activity of ACTIVITIES) {
       const c = cells[activity];
-      if (c) rows.push({ userId, km, subject, activity, correct: c.correct, total: c.total, fetchedAt });
+      const key = JSON.stringify([km, subject, activity]);
+      if (!c || seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ userId, km, subject, activity, correct: c.correct, total: c.total, fetchedAt });
     }
   };
   for (const k of kms) {
     add(k.km, TOTAL, k.totals);
-    for (const s of k.subjects) add(k.km, s.subject, s.cells);
+    for (const s of k.subjects) if (s.subject !== TOTAL) add(k.km, s.subject, s.cells);
   }
   db.transaction((tx) => {
     tx.delete(schema.dpdResult).where(eq(schema.dpdResult.userId, userId)).run();
-    if (rows.length) tx.insert(schema.dpdResult).values(rows).onConflictDoNothing().run();
+    if (rows.length) tx.insert(schema.dpdResult).values(rows).run();
   });
 }
 
@@ -71,7 +81,7 @@ export function loadDpdResults(userId: string): { fetchedAt: number; kms: DpdKm[
   };
 }
 
-/** Deletes the user's results and the DPD address. */
+/** Deletes the user's results and the DPD address. Throws on a DB error (callers must not log it). */
 export function clearDpd(userId: string) {
   db.transaction((tx) => {
     tx.delete(schema.dpdResult).where(eq(schema.dpdResult.userId, userId)).run();

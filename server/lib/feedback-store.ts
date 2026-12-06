@@ -120,7 +120,6 @@ let lastDpdChangedReport = -Infinity;
  */
 export function reportDpdChanged(now = Date.now()): void {
   if (now - lastDpdChangedReport < HOUR) return;
-  lastDpdChangedReport = now;
   const at = new Date(now);
   try {
     db.insert(schema.feedback)
@@ -144,6 +143,8 @@ export function reportDpdChanged(now = Date.now()): void {
         updatedAt: at,
       })
       .run();
+    // Only a saved report starts the hour: after a failed insert the next change tries again.
+    lastDpdChangedReport = now;
   } catch {
     console.error("[feedback] could not save the DPD report");
   }

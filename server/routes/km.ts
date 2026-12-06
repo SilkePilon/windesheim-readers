@@ -44,6 +44,15 @@ function dpdFailed(c: Context, step: "request" | "import", e: unknown) {
 
 const dpdDisabled = (c: Context) => c.json({ error: "DISABLED" }, 503);
 
+/**
+ * The answer when a DPD write fails. A DB error's message lists the query's params (the DPD
+ * address, scores), so the routes catch it before app.onError: only a fixed line is logged.
+ */
+function dpdStoreFailed(c: Context) {
+  console.error("[dpd] store failed");
+  return c.json({ error: "INTERNAL" }, 500);
+}
+
 export const km = new Hono<AppEnv>()
   .use(requireUser)
   .get("/km", async (c) => c.json(await kmView(c.get("user"))))
@@ -56,7 +65,11 @@ export const km = new Hono<AppEnv>()
     const emailKey = `e:${new Bun.CryptoHasher("sha256").update(email).digest("hex")}`;
     const limited = overLimit(c, limits.dpdRequest, `u:${u.id}`) ?? overLimit(c, limits.dpdRequestEmail, emailKey);
     if (limited) return limited;
-    db.update(schema.user).set({ dpdEmail: email }).where(eq(schema.user.id, u.id)).run();
+    try {
+      db.update(schema.user).set({ dpdEmail: email }).where(eq(schema.user.id, u.id)).run();
+    } catch {
+      return dpdStoreFailed(c);
+    }
     try {
       await dpdClient.requestDpdLink(email);
     } catch (e) {
@@ -79,13 +92,23 @@ export const km = new Hono<AppEnv>()
     } catch (e) {
       return dpdFailed(c, "import", e);
     }
-    saveDpdResults(u.id, kms, new Date());
-    return c.json(loadDpdResults(u.id) ?? { fetchedAt: Date.now(), kms: [] });
+    let stored;
+    try {
+      saveDpdResults(u.id, kms, new Date());
+      stored = loadDpdResults(u.id);
+    } catch {
+      return dpdStoreFailed(c);
+    }
+    return c.json(stored ?? { fetchedAt: Date.now(), kms: [] });
   })
 
   /** Deletes the user's DPD scores and address. */
   .delete("/km/dpd", (c) => {
-    clearDpd(c.get("user").id);
+    try {
+      clearDpd(c.get("user").id);
+    } catch {
+      return dpdStoreFailed(c);
+    }
     return c.json({ ok: true });
   })
 

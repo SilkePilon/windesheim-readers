@@ -78,7 +78,7 @@ export const kmPractice = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reader"), readerId: id }).strict(),
   z.object({ kind: z.literal("weak") }).strict(),
   z.object({ kind: z.literal("wrong") }).strict(),
-  z.object({ kind: z.literal("ids"), ids: z.array(id).min(1).max(200) }).strict(),
+  z.object({ kind: z.literal("ids"), ids: z.array(id).min(1).max(LIMITS.kmIds.max) }).strict(),
 ]);
 /** POST /km/dpd/request: a DPD (staff-style) Windesheim address, trimmed and lowercased. */
 export const dpdRequest = z

@@ -18,6 +18,7 @@ import { notifyError } from "@/lib/notify-error";
 import { qk, useKm } from "@/lib/queries";
 import type { CheckResult, KmPracticeBody, KmReader } from "@/lib/types";
 import { ACTIVITY_NAME } from "@shared/km";
+import { LIMITS } from "@shared/limits";
 
 type PracticeRes = { sessionId: string; title: string; questions: KmQuizQuestion[] };
 type Load = "loading" | "ready" | "error" | "empty" | "noKm";
@@ -229,7 +230,8 @@ function KmPractice({ body }: { body: KmPracticeBody }) {
         xp={xp}
         finishing={finishing}
         topicOf={topicOf}
-        onPractiseWrong={(ids) => startPractice({ kind: "ids", ids }, { replace: true })}
+        // The server takes at most LIMITS.kmIds.max ids: a longer round practises its first ones.
+        onPractiseWrong={(ids) => startPractice({ kind: "ids", ids: ids.slice(0, LIMITS.kmIds.max) }, { replace: true })}
         onBack={toTable}
       />
     );

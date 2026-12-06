@@ -43,6 +43,8 @@ export const LIMITS = {
   id: { max: 100 },
   /** Lesson ids in one request (battle create, generate, audio). */
   lessonIds: { max: 200 },
+  /** Question ids in one kennismeting practice round ("Foute vragen van deze ronde"). */
+  kmIds: { max: 200 },
 
   // ----- admin -----
   readerTitle: { min: 1, max: 120 },

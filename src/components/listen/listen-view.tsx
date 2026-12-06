@@ -134,6 +134,7 @@ export function ListenView({
   xpHint,
   onAward,
   onProgress,
+  onEnded,
 }: {
   source: AudioSource;
   header?: (state: { playing: boolean }) => ReactNode;
@@ -146,8 +147,10 @@ export function ListenView({
   xpHint?: string;
   onAward?: (award: XpResult, progress: ListenReport) => void;
   onProgress?: (progress: ListenReport) => void;
+  /** The audio played to its end. */
+  onEnded?: () => void;
 }) {
-  return <Player key={sourceVersion(source)} source={source} header={header} meta={meta} awarded={awarded} xp={xp} xpHint={xpHint} onAward={onAward} onProgress={onProgress} />;
+  return <Player key={sourceVersion(source)} source={source} header={header} meta={meta} awarded={awarded} xp={xp} xpHint={xpHint} onAward={onAward} onProgress={onProgress} onEnded={onEnded} />;
 }
 
 function Player({
@@ -159,6 +162,7 @@ function Player({
   xpHint,
   onAward,
   onProgress,
+  onEnded,
 }: {
   source: AudioSource;
   header?: (state: { playing: boolean }) => ReactNode;
@@ -168,6 +172,7 @@ function Player({
   xpHint?: string;
   onAward?: (award: XpResult, progress: ListenReport) => void;
   onProgress?: (progress: ListenReport) => void;
+  onEnded?: () => void;
 }) {
   const { t } = useTranslation();
   const [listened, setListened] = useState(awarded);
@@ -176,6 +181,7 @@ function Player({
     meta,
     awarded,
     onProgress,
+    onEnded,
     onAward: (award, progress) => {
       setListened(true);
       onAward?.(award, progress);

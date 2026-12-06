@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Check, Headphones, Play } from "lucide-react";
@@ -8,13 +9,26 @@ import type { EpisodeListItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** "Afleveringen": one row per ready week, with a play tile and the resume progress. Render only with episodes. */
-export function EpisodeList({ readerId, episodes, className }: { readerId: string; episodes: EpisodeListItem[]; className?: string }) {
+export function EpisodeList({
+  readerId,
+  episodes,
+  header,
+  className,
+}: {
+  readerId: string;
+  episodes: EpisodeListItem[];
+  /** Replaces the default "Afleveringen" heading. */
+  header?: ReactNode;
+  className?: string;
+}) {
   const { t } = useTranslation();
   return (
     <Card className={cn("gap-2 px-3 py-4 sm:px-4", className)}>
-      <h2 className="flex items-center gap-2 px-2 font-heading text-lg font-semibold">
-        <Headphones className="size-5 text-[#c43fe0]" aria-hidden /> {t("km.listen.episodes.heading")}
-      </h2>
+      {header ?? (
+        <h2 className="flex items-center gap-2 px-2 font-heading text-lg font-semibold">
+          <Headphones className="size-5 text-[#c43fe0]" aria-hidden /> {t("km.listen.episodes.heading")}
+        </h2>
+      )}
       <ul className="flex flex-col">
         {episodes.map((ep) => {
           const done = episodeDone(ep);

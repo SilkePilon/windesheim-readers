@@ -608,6 +608,12 @@ const en: Messages = {
   },
   km: {
     listen: {
+      filterLabel: "Filter",
+      all: "All",
+      continue: "Continue listening",
+      continueAt: "Resume at {{time}}",
+      totalMinutes: "{{n}} min",
+      noAudio: "No audio for this subject yet",
       episodes: {
         heading: "Episodes",
         week: "Week {{week}}",
@@ -616,6 +622,8 @@ const en: Messages = {
         done: "Listened",
       },
       episode: {
+        nextTitle: "Next episode: Week {{week}} · {{title}}",
+        playNext: "Play next episode",
         badge: "Episode",
         week: "Week {{week}}",
         xpHint: "Listen to the whole episode for +{{xp}} XP",

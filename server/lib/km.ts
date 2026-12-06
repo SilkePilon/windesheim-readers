@@ -1,6 +1,8 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { shuffle } from "./answers";
+import { episodeTotalMs } from "./visibility";
+import { LISTENED_SHARE } from "../routes/learn";
 import { daysBetween, dayKey, startOfDay } from "./time";
 import {
   ACTIVITY_NAME,
@@ -9,6 +11,7 @@ import {
   weakCells,
   type Activity,
   type KmCell,
+  type KmEpisodes,
   type KmView,
 } from "../../shared/km";
 
@@ -143,6 +146,8 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     return { readerId, activity, label: `${byReader.get(readerId)!.code} · ${ACTIVITY_NAME[activity]}`, count: cell.total };
   });
 
+  const { episodes, resume } = kmEpisodes(user, readers.map((r) => r.readerId));
+
   return {
     ...empty,
     km: { id: km.id, name: km.name, date: km.date, daysTo, past: daysTo < 0 },
@@ -153,7 +158,52 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     lastCorrect,
     totalQuestions,
     weak: { source: "practice", cells: weak },
+    episodes,
+    resume,
   };
+}
+
+/**
+ * Ready weekly episodes per (already visible) KM reader, in the given order, with this user's progress.
+ * `resume` is the listed, unfinished, started episode touched most recently.
+ */
+function kmEpisodes(user: User, readerIds: string[]): { episodes: KmEpisodes[]; resume: KmView["resume"] } {
+  if (!readerIds.length) return { episodes: [], resume: null };
+  const eps = db
+    .select({ readerId: schema.readerEpisode.readerId, week: schema.readerEpisode.week, title: schema.readerEpisode.title, chapters: schema.readerEpisode.chapters })
+    .from(schema.readerEpisode)
+    .where(and(inArray(schema.readerEpisode.readerId, readerIds), eq(schema.readerEpisode.status, "ready")))
+    .orderBy(asc(schema.readerEpisode.week))
+    .all();
+  const progress = new Map(
+    db
+      .select()
+      .from(schema.episodeProgress)
+      .where(and(eq(schema.episodeProgress.userId, user.id), inArray(schema.episodeProgress.readerId, readerIds)))
+      .all()
+      .map((p) => [`${p.readerId}|${p.week}`, p]),
+  );
+  let resume: KmView["resume"] = null;
+  let latest = -Infinity;
+  const episodes = readerIds.map((readerId): KmEpisodes => ({
+    readerId,
+    episodes: eps
+      .filter((e) => e.readerId === readerId && e.chapters.length > 0)
+      .map((e) => {
+        const totalMs = episodeTotalMs(e.chapters);
+        const p = progress.get(`${readerId}|${e.week}`);
+        const listenMs = p?.listenMs ?? 0;
+        const positionMs = p?.positionMs ?? 0;
+        const done = totalMs > 0 && listenMs >= LISTENED_SHARE * totalMs;
+        const at = p?.updatedAt.getTime() ?? 0;
+        if (p && !done && positionMs > 0 && at > latest) {
+          latest = at;
+          resume = { readerId, week: e.week };
+        }
+        return { week: e.week, title: e.title ?? "", durationSec: Math.round(totalMs / 1000), positionMs, listenMs, done };
+      }),
+  }));
+  return { episodes, resume };
 }
 
 export interface KmCard {

@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 
+/** Total playing time of an episode (or any chaptered audio) in ms. */
+export const episodeTotalMs = (chapters: { durationMs: number }[]) => chapters.reduce((a, c) => a + c.durationMs, 0);
+
 type User = { id: string; role: string };
 
 /** The reader when this user may see it: published, or any reader for admins. */

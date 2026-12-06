@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { limits } from "../limits";
 import { requireUser, type AppEnv } from "../middleware";
-import { visibleReader } from "../lib/visibility";
+import { episodeTotalMs, visibleReader } from "../lib/visibility";
 import { award, LISTENED_SHARE } from "./learn";
 import { episodeChapterPath } from "../ai/episodes";
 import { serveChapter } from "../lib/audio-file";
@@ -25,7 +25,6 @@ async function visibleEpisode(u: Parameters<typeof visibleReader>[0], readerId: 
   });
   return ep ? { reader, week, ep } : null;
 }
-const episodeTotalMs = (chapters: { durationMs: number }[]) => chapters.reduce((a, c) => a + c.durationMs, 0);
 /** Changes whenever the audio is regenerated, so the client starts a fresh player (and drops stale local positions). */
 const episodeVersion = (ep: { generatedAt: Date | null; chapters: { n: number; durationMs: number; bytes: number }[] }) =>
   String(ep.generatedAt?.getTime() ?? hashSeed(ep.chapters.map((c) => `${c.n}:${c.durationMs}:${c.bytes}`).join(",")));

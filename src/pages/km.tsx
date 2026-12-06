@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { PageError, PageSpinner } from "@/components/page";
 import { KM_TABS, KmHeader, KmTabs, type KmTab } from "@/components/km/km-header";
 import { KmCards } from "@/components/km/km-cards";
+import { KmListen } from "@/components/km/km-listen";
 import { KmLegend, KmTable } from "@/components/km/km-table";
 import { PracticePanel } from "@/components/km/practice-panel";
 import { useStartPractice } from "@/lib/km";
@@ -37,7 +38,7 @@ export default function KmPage() {
             <KmTabs value={tab} onChange={(next) => setParams(next === "oefentoets" ? {} : { tab: next }, { replace: true })} />
           </div>
           <div role="tabpanel" id="km-panel" aria-labelledby={`km-tab-${tab}`}>
-            {tab === "oefentoets" ? <Oefentoets view={data} /> : tab === "kaarten" ? <KmCards /> : <ComingSoon />}
+            {tab === "oefentoets" ? <Oefentoets view={data} /> : tab === "kaarten" ? <KmCards /> : tab === "luisteren" ? <KmListen /> : <ComingSoon />}
           </div>
         </>
       )}

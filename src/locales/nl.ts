@@ -606,6 +606,12 @@ const nl = {
   },
   km: {
     listen: {
+      filterLabel: "Filter",
+      all: "Alle",
+      continue: "Verder luisteren",
+      continueAt: "Verder bij {{time}}",
+      totalMinutes: "{{n}} min",
+      noAudio: "Nog geen audio voor dit vak",
       episodes: {
         heading: "Afleveringen",
         week: "Week {{week}}",
@@ -614,6 +620,8 @@ const nl = {
         done: "Geluisterd",
       },
       episode: {
+        nextTitle: "Volgende aflevering: Week {{week}} · {{title}}",
+        playNext: "Speel volgende aflevering af",
         badge: "Aflevering",
         week: "Week {{week}}",
         xpHint: "Luister de aflevering uit voor +{{xp}} XP",

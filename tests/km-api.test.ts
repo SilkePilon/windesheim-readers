@@ -134,9 +134,54 @@ describe("GET /km", () => {
       source: "practice",
       cells: [{ readerId: RS[0], activity: "analyseren", label: "IN · Analyseren", count: 4 }],
     });
-    expect(s).toMatchObject({ dpd: null, dpdImport: false, summaries: [], episodes: [], resume: null });
+    expect(s).toMatchObject({ dpd: null, dpdImport: false, summaries: [], resume: null });
+    expect(s.episodes.every((e: any) => e.episodes.length === 0)).toBe(true);
     // other users are unaffected
     expect((await get("admin")).practised).toBe(0);
+  });
+
+  test("episodes: only ready ones of visible readers, in reader order; resume is the latest unfinished", async () => {
+    const u = db.select().from(schema.user).where(eq(schema.user.email, EMAILS.student)).get()!;
+    const ch = (ms: number) => [{ n: 1, durationMs: ms, bytes: 1 }];
+    const ep = (readerId: string, week: number, status: "ready" | "pending" | "error", ms: number, title = `T${week}`) => ({
+      readerId, week, status, title, chapters: ms ? ch(ms) : [],
+    });
+    db.insert(schema.readerEpisode).values([
+      ep(RS[0]!, 2, "ready", 600_000),
+      ep(RS[0]!, 1, "ready", 300_000),
+      ep(RS[0]!, 3, "pending", 0),
+      ep(RS[0]!, 4, "error", 100_000),
+      ep(RS[1]!, 1, "ready", 120_000), // unpublished reader
+    ]).run();
+    const at = (n: number) => new Date(Date.now() + n);
+    const prog = (readerId: string, week: number, positionMs: number, listenMs: number, updatedAt: Date) => ({ userId: u.id, readerId, week, positionMs, listenMs, updatedAt });
+    try {
+      let s = await get("student");
+      expect(s.episodes.map((e: any) => [e.readerId, e.episodes.map((x: any) => x.week)])).toEqual([[RS[0], [1, 2]], [RS[2], []]]);
+      expect(s.episodes[0].episodes[0]).toEqual({ week: 1, title: "T1", durationSec: 300, positionMs: 0, listenMs: 0, done: false });
+      expect(s.resume).toBeNull();
+
+      db.insert(schema.episodeProgress).values([
+        prog(RS[0]!, 1, 100_000, 100_000, at(-5000)),
+        prog(RS[0]!, 2, 590_000, 580_000, at(0)), // finished: newest, but done
+        prog(RS[0]!, 3, 5000, 5000, at(1000)), // not ready: never listed
+        prog(RS[1]!, 1, 5000, 5000, at(2000)), // hidden reader
+      ]).run();
+      s = await get("student");
+      expect(s.episodes[0].episodes.map((x: any) => [x.week, x.done])).toEqual([[1, false], [2, true]]);
+      expect(s.resume).toEqual({ readerId: RS[0], week: 1 });
+
+      // positionMs 0 is not a resume point
+      db.update(schema.episodeProgress).set({ positionMs: 0 }).where(eq(schema.episodeProgress.week, 1)).run();
+      expect((await get("student")).resume).toBeNull();
+
+      const a = await get("admin");
+      expect(a.episodes.map((e: any) => [e.readerId, e.episodes.length])).toEqual([[RS[0], 2], [RS[1], 1], [RS[2], 0]]);
+      expect(a.resume).toBeNull();
+    } finally {
+      db.delete(schema.readerEpisode).where(inArray(schema.readerEpisode.readerId, RS)).run();
+      db.delete(schema.episodeProgress).where(eq(schema.episodeProgress.userId, u.id)).run();
+    }
   });
 
   test("kmQuestionIds filters by reader and activity", async () => {

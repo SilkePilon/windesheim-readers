@@ -119,6 +119,8 @@ export interface EpisodeListItem {
   durationSec: number;
   positionMs: number;
   listenMs: number;
+  /** Server-side verdict (KM view); falls back to `episodeDone` when absent. */
+  done?: boolean;
 }
 
 export interface CheckResult {

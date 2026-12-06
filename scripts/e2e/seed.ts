@@ -34,6 +34,35 @@ lessons.forEach(([code, title, week, s, e], i) => {
     ["order", "Zet de stappen bij het opzetten van een organisatie in volgorde.", { type: "order", items: ["Doel definiëren", "Taken identificeren", "Taken en bevoegdheden toewijzen", "Hiërarchische structuur ontstaat"], explanation: "Doelen → taken → toewijzing → structuur." }, 3],
     ["open", "Leg uit waarom bedrijfskunde multidisciplinair is.", { type: "open", modelAnswer: "Omdat het concepten uit economie, psychologie, sociologie, statistiek en technologie combineert.", rubric: ["Noemt meerdere disciplines", "Legt verband met organisaties"] }, 2],
   ];
-  for (const [type, prompt, data, d] of qs) db.run("insert into question values (?,?,?,?,?,?)", [id(), lid, type, prompt, JSON.stringify(data), d]);
+  for (const [type, prompt, data, d] of qs) db.run("insert into question (id, lesson_id, type, prompt, data, difficulty) values (?,?,?,?,?,?)", [id(), lid, type, prompt, JSON.stringify(data), d]);
 });
 console.log("seeded", reader.id);
+
+// ---- Kennismeting: two published readers (older than the e2e reader, so /readers[0] stays) with tagged mc-4 questions ----
+import { startOfDay } from "../../server/lib/time";
+import { ACTIVITIES } from "../../shared/km";
+db.run("delete from kennismeting");
+db.run("delete from reader where id like 'km-e2e-%'");
+const kmReaders = [
+  ["km-e2e-a", "Organisatieprocessen BC1", "Organisatieprocessen", 1],
+  ["km-e2e-b", "Informatiemanagement BC1", "Informatiemanagement", 2],
+] as const;
+for (const [rid, course, title, createdAt] of kmReaders) {
+  db.run("insert into reader (id, title, file_name, page_count, status, published, course, created_at) values (?,?,?,?, 'ready', 1, ?, ?)", [rid, title, `${rid}.pdf`, 20, course, createdAt]);
+  const lid = `${rid}-l1`;
+  db.run("insert into lesson (id, reader_id, code, title, week, position, start_page, end_page, status, summary, key_points, generated_at) values (?,?,?,?,1,0,1,10,'ready',?,?,?)",
+    [lid, rid, "1.1A", `${title} basis`, `## ${title}\n\nSamenvatting van de les.`, "[]", Date.now()]);
+  // 10 tagged mc-4 questions: two per activity.
+  for (let i = 0; i < 10; i++) {
+    const data = { type: "mc", options: ["Juiste optie", "Fout A", "Fout B", "Fout C"], answer: 0, explanation: "Optie A is juist." };
+    db.run("insert into question (id, lesson_id, type, prompt, data, difficulty, activity) values (?,?,?,?,?,2,?)",
+      [`${rid}-q${i}`, lid, "mc", `${title}: vraag ${i + 1}?`, JSON.stringify(data), ACTIVITIES[i % 5]]);
+  }
+  db.run("insert into flashcard values (?,?,?,?)", [`${rid}-f1`, lid, `Kernvraag ${title}?`, "Kernantwoord"]);
+}
+const kmId = "km-e2e-4";
+db.run("insert into kennismeting (id, name, date, dpd_number, created_at) values (?,?,?,?,?)", [kmId, "Kennismeting 4", startOfDay(new Date(Date.now() + 3 * 864e5)).getTime(), 4, Date.now()]);
+// One reader has the highest question count (the API insists on it); each has only 10 questions, so a proef takes them all.
+kmReaders.forEach(([rid, , title], position) =>
+  db.run("insert into kennismeting_reader (km_id, reader_id, questions, position, dpd_subject) values (?,?,?,?,?)", [kmId, rid, position === 0 ? 40 : 20, position, title]));
+console.log("seeded kennismeting", kmId);

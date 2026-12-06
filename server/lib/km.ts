@@ -90,20 +90,22 @@ function dpdWeakCells(kms: DpdKm[], readers: KmView["readers"], cells: KmCell[])
   const norm = (s: string) => s.trim().toLowerCase();
   const bySubject = new Map<string, KmView["readers"][number]>();
   for (const r of readers) if (!bySubject.has(norm(r.subject))) bySubject.set(norm(r.subject), r);
+  // KM questions per reader × activity: a weak spot must be practisable.
+  const counts = new Map(cells.map((c) => [`${c.readerId}|${c.activity}`, c.total]));
   const candidates: { key: string; correct: number; total: number }[] = [];
   for (const s of latest.subjects) {
     const reader = bySubject.get(norm(s.subject));
     if (!reader) continue;
     for (const a of ACTIVITIES) {
       const c = s.cells[a];
-      if (c) candidates.push({ key: `${reader.readerId}|${a}`, correct: c.correct, total: c.total });
+      const key = `${reader.readerId}|${a}`;
+      if (c && (counts.get(key) ?? 0) > 0) candidates.push({ key, correct: c.correct, total: c.total });
     }
   }
   return weakCells(candidates, 2, 3).map((key) => {
     const [readerId, activity] = key.split("|") as [string, Activity];
     const reader = readers.find((r) => r.readerId === readerId)!;
-    const count = cells.find((c) => c.readerId === readerId && c.activity === activity)?.total ?? 0;
-    return { readerId, activity, label: `${reader.code} · ${ACTIVITY_NAME[activity]}`, count };
+    return { readerId, activity, label: `${reader.code} · ${ACTIVITY_NAME[activity]}`, count: counts.get(key)! };
   });
 }
 

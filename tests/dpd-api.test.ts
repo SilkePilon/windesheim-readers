@@ -376,6 +376,22 @@ describe("POST /km/dpd/import", () => {
     expect(v.weak.source).toBe("practice");
   });
 
+  test("skips weak DPD cells without KM questions; none left falls back to practice", async () => {
+    // Software Adviseren 0/8 is the weakest, but Software has no Adviseren questions: not practisable.
+    nextFetch = async () => [
+      { km: 1, totals: cells({ adviseren: [0, 8] }), subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8], realiseren: [1, 4] }) }] },
+    ];
+    expect((await doImport("student")).status).toBe(200);
+    expect((await view("student")).weak).toEqual({
+      source: "dpd",
+      cells: [{ readerId: RS[0], activity: "realiseren", label: "SO · Realiseren", count: 3 }],
+    });
+
+    nextFetch = async () => [{ km: 1, totals: cells({ adviseren: [0, 8] }), subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8] }) }] }];
+    expect((await doImport("student")).status).toBe(200);
+    expect((await view("student")).weak.source).toBe("practice");
+  });
+
   test("10 per hour per user", async () => {
     for (let i = 0; i < 10; i++) expect((await doImport("student")).status).toBe(200);
     expect((await doImport("student")).status).toBe(429);

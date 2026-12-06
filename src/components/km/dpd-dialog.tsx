@@ -193,7 +193,8 @@ function DpdForm({ dpdEmail, busyRef, onDone }: { dpdEmail: string | null; busyR
             dispatch({ type: "back" });
           }}
         >
-          {t("km.dpd.dialog.back")}
+          {/* Without a mail sent here ("Ik heb al een link"), going back is how to request one. */}
+          {t(state.sentTo ? "km.dpd.dialog.back" : "km.dpd.dialog.requestNew")}
         </Button>
       </div>
     </form>

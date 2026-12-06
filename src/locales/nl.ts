@@ -715,6 +715,7 @@ const nl = {
         fetch: "Scores ophalen",
         privacy: "We gebruiken de link één keer en bewaren hem niet.",
         back: "Ander e-mailadres",
+        requestNew: "Nieuwe link aanvragen",
       },
       errors: {
         invalidEmail: "Gebruik je DPD-adres: voornaam.(tussenvoegsel.)achternaam@windesheim.nl.",

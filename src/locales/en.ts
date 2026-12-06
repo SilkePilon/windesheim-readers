@@ -717,6 +717,7 @@ const en: Messages = {
         fetch: "Fetch scores",
         privacy: "We use the link once and don't keep it.",
         back: "Different email address",
+        requestNew: "Request a new link",
       },
       errors: {
         invalidEmail: "Use your DPD address: voornaam.(tussenvoegsel.)achternaam@windesheim.nl.",

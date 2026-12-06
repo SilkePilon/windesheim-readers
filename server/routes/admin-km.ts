@@ -72,8 +72,9 @@ export const adminKm = new Hono<AppEnv>()
     const body = input.kmBody.parse(await c.req.json());
     if (!readersExist(body)) return c.json(unknownReader, 400);
     const id = nanoid();
+    const date = startOfDay(new Date(body.date)).getTime();
     db.transaction((tx) => {
-      tx.insert(schema.kennismeting).values({ id, name: body.name, date: body.date, dpdNumber: body.dpdNumber }).run();
+      tx.insert(schema.kennismeting).values({ id, name: body.name, date, dpdNumber: body.dpdNumber }).run();
       writeReaders(tx, id, body);
     });
     return c.json({ id }, 201);
@@ -84,8 +85,9 @@ export const adminKm = new Hono<AppEnv>()
     const body = input.kmBody.parse(await c.req.json());
     if (!db.select({ id: schema.kennismeting.id }).from(schema.kennismeting).where(eq(schema.kennismeting.id, id)).get()) return c.json({ error: "NOT_FOUND" }, 404);
     if (!readersExist(body)) return c.json(unknownReader, 400);
+    const date = startOfDay(new Date(body.date)).getTime();
     db.transaction((tx) => {
-      tx.update(schema.kennismeting).set({ name: body.name, date: body.date, dpdNumber: body.dpdNumber }).where(eq(schema.kennismeting.id, id)).run();
+      tx.update(schema.kennismeting).set({ name: body.name, date, dpdNumber: body.dpdNumber }).where(eq(schema.kennismeting.id, id)).run();
       tx.delete(schema.kennismetingReader).where(eq(schema.kennismetingReader.kmId, id)).run();
       writeReaders(tx, id, body);
     });

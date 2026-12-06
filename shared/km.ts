@@ -92,3 +92,9 @@ export function subjectCode(dpdSubject: string): string {
   const name = dpdSubject.trim();
   return SUBJECT_CODES[name.toLowerCase()] ?? name.slice(0, 2).toUpperCase();
 }
+
+/** Default DPD subject name for a reader: its course without a trailing "BC<n>", else its title. */
+export function defaultDpdSubject(course: string | null, title: string): string {
+  const c = course?.replace(/\s*BC\d+\s*$/, "").trim();
+  return c || title;
+}

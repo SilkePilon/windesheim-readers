@@ -5,6 +5,7 @@ import { db, runMigrations, schema } from "../server/db";
 import { env } from "../server/env";
 import { resetEmailGate } from "../server/lib/email-gate";
 import { defaultDpdSubject } from "../server/lib/km";
+import { startOfDay } from "../server/lib/time";
 
 runMigrations();
 const { app } = await import("../server/app");
@@ -146,6 +147,17 @@ describe("admin kennismetingen API", () => {
     expect((await call("admin", "/settings", { dpdImport: "x" }, "PUT")).status).toBe(400);
     await call("admin", "/settings", { dpdImport: false }, "PUT");
     expect((await list()).dpdImport).toBe(false);
+  });
+
+  test("a non-midnight date is stored as Amsterdam midnight (POST and PATCH)", async () => {
+    const noon = startOfDay().getTime() + 40 * day + 12.5 * 3600e3;
+    const r = await call("admin", "", kmBody({ name: "KM noon", date: noon }));
+    const { id } = (await r.json()) as { id: string };
+    created.push(id);
+    const expected = startOfDay(new Date(noon)).getTime();
+    expect((await list()).kms.find((k) => k.id === id).date).toBe(expected);
+    expect((await call("admin", `/${id}`, kmBody({ name: "KM noon", date: noon + 3600e3 }), "PATCH")).status).toBe(200);
+    expect((await list()).kms.find((k) => k.id === id).date).toBe(expected);
   });
 
   test("defaultDpdSubject", () => {

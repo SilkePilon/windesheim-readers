@@ -56,6 +56,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { PageSpinner } from "@/components/page";
 import { AudioPill, LessonPill, StatusPill, audioBusy, canRetry } from "@/components/admin/status-pill";
 import { SaveBar } from "@/components/admin/save-bar";
+import { TagQuestionsCard } from "@/components/admin/tag-questions-card";
 import { useRetryReader } from "@/components/admin/use-retry-reader";
 import { api, ApiError } from "@/lib/api";
 import { errorText } from "@/lib/error-text";
@@ -717,6 +718,7 @@ export default function AdminReaderPage() {
             </div>
           </Card>
 
+          <TagQuestionsCard readerId={id} />
         </TabsContent>
         {learnOpened && (
           <TabsContent value="leren" forceMount className="data-[state=inactive]:hidden">

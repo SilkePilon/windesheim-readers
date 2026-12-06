@@ -1,4 +1,4 @@
-// FSRS helpers shared by the lesson routes and the reader session (card rows <-> ts-fsrs cards).
+// FSRS helpers shared by the lesson routes (card rows <-> ts-fsrs cards).
 import { fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import type { schema } from "../db";
 

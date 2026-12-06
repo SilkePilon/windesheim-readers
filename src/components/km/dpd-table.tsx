@@ -114,7 +114,7 @@ function Values({ rowKey, rowLabel, cells, strong }: { rowKey: string; rowLabel:
         {c ? (
           <span className="flex flex-col leading-none sm:flex-row sm:items-baseline sm:gap-1">
             <span className={cn("font-semibold", strong ? "text-[15px] sm:text-base" : "text-sm sm:text-[15px]")}>{c.correct}</span>
-            <small className="text-[11px] font-semibold opacity-75 sm:text-xs">({c.total})</small>
+            <small className="text-[11px] font-semibold sm:text-xs">({c.total})</small>
           </span>
         ) : (
           "–"

@@ -35,8 +35,6 @@ import { serveChapter } from "../lib/audio-file";
 import * as input from "../lib/input";
 import { LISTENED_SHARE } from "../lib/visibility";
 
-/** Listening at least this share of the luisterles counts as having read the summary. */
-
 /** Today's quiz XP factor for this user and lesson (diminishing after 3 quizzes per day). */
 async function todayQuizFactor(userId: string, lessonId: string) {
   const [{ n } = { n: 0 }] = await db

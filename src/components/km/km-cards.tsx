@@ -193,14 +193,14 @@ function Deck({ cards, subjects }: { cards: KmCard[]; subjects: Map<string, stri
         </div>
       </div>
 
-      <div className="grid grid-cols-[auto_1fr_1fr_auto] items-stretch gap-2.5">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-stretch gap-2 min-[380px]:gap-2.5">
         <Button variant="chunky-surface" size="icon-xl" aria-label={t("km.cards.previous")} onClick={() => go(-1)}>
           <ChevronLeft aria-hidden />
         </Button>
-        <Button variant="chunky-surface" size="xl" disabled={busy} onClick={() => void rate(1)} className="bg-danger text-danger-foreground [--shade:var(--danger-shade)]">
+        <Button variant="chunky-surface" size="xl" disabled={busy} onClick={() => void rate(1)} className="min-w-0 bg-danger px-3 min-[380px]:px-5 text-danger-foreground [--shade:var(--danger-shade)]">
           <RotateCcw aria-hidden /> {t("km.cards.notYet")}
         </Button>
-        <Button variant="chunky-surface" size="xl" disabled={busy} onClick={() => void rate(3)} className="bg-success text-success-foreground [--shade:var(--success-shade)]">
+        <Button variant="chunky-surface" size="xl" disabled={busy} onClick={() => void rate(3)} className="min-w-0 bg-success px-3 min-[380px]:px-5 text-success-foreground [--shade:var(--success-shade)]">
           <Check aria-hidden /> {t("km.cards.know")}
         </Button>
         <Button variant="chunky-surface" size="icon-xl" aria-label={t("km.cards.next")} onClick={() => go(1)}>

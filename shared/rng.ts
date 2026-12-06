@@ -1,4 +1,4 @@
-/** Seeded randomness (FNV-1a + mulberry32). Shared by the lesson world and the reader session planner. */
+/** Seeded randomness (FNV-1a + mulberry32). Shared by the lesson world and the kennismeting quiz (stable option order). */
 export type Rng = () => number;
 
 export function hashSeed(s: string): number {

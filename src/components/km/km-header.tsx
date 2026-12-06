@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, ClipboardCheck, FileText, Headphones, Layers, type LucideIcon } from "lucide-react";
 import { formatKmDay, kmCountdown } from "@/lib/km";
+import { prefersReducedMotion } from "@/lib/motion";
 import type { KmReader, KmView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -60,8 +62,33 @@ export function KmTabs({ value, onChange }: { value: KmTab; onChange: (tab: KmTa
     onChange(next);
     document.getElementById(`km-tab-${next}`)?.focus();
   };
+  const strip = useRef<HTMLDivElement>(null);
+  // Which edges have more tabs behind them: they fade out as a cue that the row scrolls.
+  const [more, setMore] = useState({ start: false, end: false });
+  const measure = () => {
+    const el = strip.current;
+    if (el) setMore({ start: el.scrollLeft > 1, end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
+  };
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // The active tab is always visible, also on a deep link (`?tab=luisteren`) at 360 px.
+  useEffect(() => {
+    document.getElementById(`km-tab-${value}`)?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [value]);
+  const fade = `linear-gradient(to right, ${more.start ? "transparent, #000 28px" : "#000, #000 28px"}, ${more.end ? "#000 calc(100% - 28px), transparent" : "#000 calc(100% - 28px), #000"})`;
   return (
-    <div className="-mx-4 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:none] md:mx-0 md:px-0">
+    <div
+      ref={strip}
+      onScroll={measure}
+      style={more.start || more.end ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
+      className="-mx-4 scroll-px-8 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:none] md:mx-0 md:px-0"
+    >
       <div role="tablist" aria-label={t("km.tabs.label")} className="flex w-max gap-2">
         {KM_TABS.map((tab, i) => {
           const on = tab === value;
@@ -80,6 +107,9 @@ export function KmTabs({ value, onChange }: { value: KmTab; onChange: (tab: KmTa
                 if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
                   e.preventDefault();
                   select(i + (e.key === "ArrowRight" ? 1 : -1));
+                } else if (e.key === "Home" || e.key === "End") {
+                  e.preventDefault();
+                  select(e.key === "Home" ? 0 : KM_TABS.length - 1);
                 }
               }}
               className={cn(

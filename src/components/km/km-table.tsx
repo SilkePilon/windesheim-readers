@@ -159,7 +159,7 @@ function Cell({
       className={cn(
         "h-11 min-w-10 rounded-[10px] p-0",
         !compact && "sm:h-12 sm:min-w-16 sm:rounded-[12px]",
-        counts.total === 0 ? "text-muted-foreground" : !coloured && "bg-track text-muted-foreground",
+        counts.total === 0 ? "text-muted-foreground" : !coloured && "bg-track text-foreground",
         total && counts.total > 0 && "shadow-[inset_0_0_0_2px_rgb(0_0_0/0.12)]",
         total && counts.total > 0 && !coloured && "dark:shadow-[inset_0_0_0_2px_rgb(255_255_255/0.1)]",
       )}
@@ -181,7 +181,7 @@ function Value({ counts, compact }: { counts: Counts; compact?: boolean }) {
   return (
     <span className={cn("flex flex-col leading-none", !compact && "sm:flex-row sm:items-baseline sm:gap-1")}>
       <span className={cn("text-[15px] font-semibold", !compact && "sm:text-base")}>{counts.correct}</span>
-      <small className={cn("text-[11px] font-semibold opacity-75", !compact && "sm:text-xs")}>({counts.answered})</small>
+      <small className={cn("text-[11px] font-semibold", !compact && "sm:text-xs")}>({counts.answered})</small>
     </span>
   );
 }

@@ -52,7 +52,7 @@ export function KmHomeCardView({ view, className }: { view: KmView; className?: 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           {band === "none" ? (
-            <span className="rounded-[12px] bg-track px-3 py-1.5 text-xs font-extrabold text-muted-foreground">
+            <span className="rounded-[12px] bg-track px-3 py-1.5 text-xs font-extrabold text-foreground">
               {t("km.home.notYet")}
             </span>
           ) : (
@@ -63,7 +63,7 @@ export function KmHomeCardView({ view, className }: { view: KmView; className?: 
               style={{ background: BAND_COLOR[band], color: "#0e1c28" }}
             >
               <span className="text-lg font-semibold">{sum.correct}</span>
-              <small className="ml-1 text-xs font-semibold opacity-75">({sum.answered})</small>
+              <small className="ml-1 text-xs font-semibold">({sum.answered})</small>
             </span>
           )}
           <span className="text-sm font-bold text-muted-foreground tabular-nums">

@@ -15,7 +15,7 @@ export interface Reveal {
 type OptionState = "correct" | "wrong" | null;
 
 /** A chunky-surface answer block. Text always wraps; it is never truncated. */
-function OptionButton({
+export function OptionButton({
   marker,
   children,
   selected,

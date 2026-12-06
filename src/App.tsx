@@ -16,6 +16,7 @@ const LeaderboardPage = lazy(PAGE_LOADERS.leaderboard);
 const ProfilePage = lazy(PAGE_LOADERS.profile);
 const BattlePage = lazy(PAGE_LOADERS.battle);
 const KmPage = lazy(PAGE_LOADERS.km);
+const KmPracticePage = lazy(PAGE_LOADERS.kmPractice);
 const ReaderLearnPage = lazy(PAGE_LOADERS.readerLearn);
 const ReaderEpisodePage = lazy(PAGE_LOADERS.readerEpisode);
 const ReaderSessionPage = lazy(PAGE_LOADERS.readerSession);
@@ -81,6 +82,7 @@ export function App() {
           <Route path="lesson/:id/quiz" element={<LessonStudyPage mode="quiz" />} />
           <Route path="review" element={<ReviewPage />} />
           <Route path="reader/:id/session" element={<ReaderSessionPage />} />
+          <Route path="km/oefenen" element={<KmPracticePage />} />
           {/* Battle picks its shell itself: AppLayout to join or host, StudyShell once in a room. */}
           <Route path="battle" element={<BattlePage />} />
           <Route path="battle/:code" element={<BattlePage />} />

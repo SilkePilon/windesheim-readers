@@ -15,10 +15,16 @@ export function saveKmMode(mode: KmMode) {
   storageSet(KM_MODE_KEY, mode);
 }
 
-/** Opens the KM quiz (`/km/oefenen`), which asks the server for this round's questions. */
+/**
+ * Opens the KM quiz (`/km/oefenen`), which asks the server for this round's questions.
+ * `replace` swaps the current entry (a new round started from the results screen).
+ */
 export function useStartPractice() {
   const navigate = useNavigate();
-  return useCallback((body: KmPracticeBody) => navigate("/km/oefenen", { state: { body } }), [navigate]);
+  return useCallback(
+    (body: KmPracticeBody, opts?: { replace?: boolean }) => navigate("/km/oefenen", { state: { body }, replace: opts?.replace }),
+    [navigate],
+  );
 }
 
 /** The countdown key under `km.countdown.` and its count. */

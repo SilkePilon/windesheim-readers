@@ -14,6 +14,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-06-kennismeting-design.md`. The reference behaviour is `docs/superpowers/specs/2026-12-06-kennismeting-km5-reference.html`. Read both before any task.
 
 ## Global Constraints
+- **No "KM" in user-facing copy** (user directive 2026-12-06): write "Kennismeting", "Proef kennismeting", "Kennismeting 4"; en "Knowledge test", "Practice knowledge test". Code identifiers and routes keep `km`.
 - Branch `kennismeting` (on top of `home-redesign`). Commit after every task, with a message ending in `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - **Strings:** every UI string in both `src/locales/nl.ts` and `src/locales/en.ts`. The activity names stay Dutch in both: Analyseren, Adviseren, Ontwerpen, Realiseren, Manage & Control. Short labels: Ana, Adv, Ont, Rea, M&C, Tot.
 - **Activity values:** `analyseren | adviseren | ontwerpen | realiseren | manage_control`.
@@ -596,13 +597,13 @@ export function parseKmTable(dom: DomNode): DpdKm[]; // throws DpdError("changed
 
 **Files:**
 - Create: `src/components/km/dpd-dialog.tsx`, `src/components/km/dpd-table.tsx`
-- Modify: `src/components/km/practice-panel.tsx` (the "Koppel DPD" card, shown when `dpdImport`), `src/pages/km.tsx` (the "Oefenen | Echte KM's" toggle when `dpd` exists), locales
+- Modify: `src/components/km/practice-panel.tsx` (the "Koppel DPD" card, shown when `dpdImport`), `src/pages/km.tsx` (the "Oefenen | Echte kennismetingen" toggle when `dpd` exists), locales
 
 **Interfaces:** Consumes Task 18 and `DpdKm`.
 - **Dialog step 1:** an email `Input` prefilled (`dpdEmail`, or the account email when it ends in `@windesheim.nl`), the format hint, "Stuur inloglink".
 - **Dialog step 2:** the instructions, a paste field, "Scores ophalen", "We gebruiken de link één keer en bewaren hem niet.", and the error copy per error kind.
 - **Success:** close, switch the toggle, toast.
-- **DpdTable:** rows "KM{n}" with totals in `BAND_COLOR` via `kmBand`. Rows expand to subject rows ("↳ {subject}"), with `–` for null. Footer: "Opgehaald uit DPD · {date time} · Opnieuw ophalen · DPD-scores verwijderen" (confirm).
+- **DpdTable:** rows "Kennismeting {n}" (en "Knowledge test {n}"; never "KM") with totals in `BAND_COLOR` via `kmBand`. Rows expand to subject rows ("↳ {subject}"), with `–` for null. Footer: "Opgehaald uit DPD · {date time} · Opnieuw ophalen · DPD-scores verwijderen" (confirm).
 
 - [ ] **Step 1: Write a failing render test** for `DpdTable` with the fixture-parsed KM4: it renders `6`/`(9)` in `rgb(141,204,107)` for GI Analyseren (0.667), and a null cell renders `–`.
 - [ ] **Step 2:** Run it. Expected: FAIL.

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { decode, encode } from "@msgpack/msgpack";
-import { decodeHubMessage, encodeInvocation, encodePing, encodeVarint, frame, splitFrames } from "../server/lib/dpd/msgpack-hub";
+import { BlazorHub, decodeHubMessage, encodeInvocation, encodePing, encodeVarint, frame, HubError, splitFrames } from "../server/lib/dpd/msgpack-hub";
 import { decodeRenderBatch, EditType, FrameType } from "../server/lib/dpd/render-batch";
 import { BlazorDom, byTag, cleanText, find, findAll, parseMarkup } from "../server/lib/dpd/dom";
 import publicSession from "./fixtures/dpd/public-session.json";
 import session from "./fixtures/dpd/session.json";
+import { fakeWebSocket, type FakeServer, type FakeSocket } from "./dpd-fake";
 
 // ---- a tiny RenderBatchWriter, following ASP.NET Core's layout ----------------
 
@@ -144,6 +145,13 @@ describe("hub messages", () => {
     expect(decodeHubMessage(encode([3, {}, "2", 2]))).toEqual({ type: 3, invocationId: "2", result: undefined });
     expect(decodeHubMessage(splitFrames(encodePing()).frames[0]!)).toEqual({ type: 6 });
     expect(decodeHubMessage(encode([7, "bye", false]))).toEqual({ type: 7, error: "bye", allowReconnect: false });
+    expect(decodeHubMessage(encode([2, {}, "1", "item"]))).toEqual({ type: "unknown", messageType: 2, raw: [2, {}, "1", "item"] });
+  });
+
+  test("rejects malformed messages", () => {
+    expect(() => decodeHubMessage(encode([1, {}, null, 42, []]))).toThrow();
+    expect(() => decodeHubMessage(encode([3, {}, 7, 2]))).toThrow();
+    expect(() => decodeHubMessage(encode({ type: 1 }))).toThrow();
   });
 });
 
@@ -251,9 +259,8 @@ function replay(rec: { frames: { kind: string; base64: string }[] }): BlazorDom 
     if (f.kind !== "binary") continue;
     const m = decodeHubMessage(new Uint8Array(Buffer.from(f.base64, "base64")));
     if (m.type !== 1) continue;
-    const inv = m as { target: string; args: unknown[] };
-    if (inv.target === "JS.AttachComponent") dom.attachRootComponent(inv.args[0] as number);
-    if (inv.target === "JS.RenderBatch") dom.applyBatch(decodeRenderBatch(inv.args[1] as Uint8Array));
+    if (m.target === "JS.AttachComponent") dom.attachRootComponent(m.args[0] as number);
+    if (m.target === "JS.RenderBatch") dom.applyBatch(decodeRenderBatch(m.args[1] as Uint8Array));
   }
   return dom;
 }
@@ -287,5 +294,118 @@ describe("recorded DPD sessions", () => {
     expect(rows.slice(km4 + 1, km4 + 4).map((r) => r[0])).toEqual(["↳ Gebruikersinteractie", "↳ Software", "↳ Organisatieprocessen"]);
     expect(rows[km4 + 1]![1]).toBe("6 (9)");
     expect(findAll(table, (n) => n.tag === "tr" && cleanText(n).startsWith("↳")).length).toBe(11);
+  });
+});
+
+// ---- BlazorHub connection handling, against a fake socket ---------------------------
+
+const negotiate = (async () =>
+  Response.json({ connectionToken: "t", availableTransports: [{ transport: "WebSockets" }] })) as unknown as typeof fetch;
+
+function hubWith(server: FakeServer) {
+  const ws = fakeWebSocket(server);
+  const hub = new BlazorHub({ origin: "https://dpd.example", userAgent: "test", fetch: negotiate, WebSocket: ws.WebSocket });
+  return { hub, sockets: ws.sockets };
+}
+
+/** Answers the handshake, then hands every client frame to `onFrame`. */
+const server = (onFrame: (ws: FakeSocket, msg: unknown[]) => void = () => {}, handshake = "{}\u001e"): FakeServer => ({
+  onMessage(ws, data) {
+    if (typeof data === "string") return ws.deliver(handshake);
+    for (const p of splitFrames(data).frames) onFrame(ws, decode(p) as unknown[]);
+  },
+});
+
+async function rejection(p: Promise<unknown>): Promise<HubError> {
+  try {
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(HubError);
+    return e as HubError;
+  }
+  throw new Error("expected a rejection");
+}
+
+describe("BlazorHub", () => {
+  test("invoke resolves with the completion result", async () => {
+    const { hub } = hubWith(server((ws, m) => ws.deliver(frame(encode([3, {}, m[2], 3, "ok"])))));
+    await hub.connect();
+    expect(await hub.invoke("StartCircuit")).toBe("ok");
+    hub.close();
+    expect(await hub.closed).toBeNull();
+  });
+
+  test("a bad handshake reply rejects connect and closes the socket", async () => {
+    for (const reply of ["not json\u001e", '{"error":"nope"}\u001e', "no separator"]) {
+      const { hub, sockets } = hubWith(server(undefined, reply));
+      expect((await rejection(hub.connect())).reason).toBe("protocol");
+      expect(sockets[0]!.readyState).toBe(3);
+    }
+  });
+
+  test("a socket that closes before the handshake rejects connect", async () => {
+    const { hub } = hubWith({ onOpen: (ws) => ws.serverClose(1006), onMessage() {} });
+    expect((await rejection(hub.connect())).reason).toBe("network");
+  });
+
+  test("an undecodable frame rejects pending calls and closes the socket", async () => {
+    const { hub, sockets } = hubWith(server((ws) => ws.deliver(frame(Uint8Array.of(0xc1)))));
+    await hub.connect();
+    expect((await rejection(hub.invoke("StartCircuit"))).reason).toBe("protocol");
+    expect(sockets[0]!.readyState).toBe(3);
+    expect((await hub.closed)?.reason).toBe("protocol");
+  });
+
+  test("a throwing invocation handler fails the hub", async () => {
+    const { hub, sockets } = hubWith(server((ws) => ws.deliver(frame(encode([1, {}, null, "JS.RenderBatch", [2, Uint8Array.of(0)], []])))));
+    hub.onInvocation(() => {
+      throw new Error("bad batch");
+    });
+    await hub.connect();
+    const err = await rejection(hub.invoke("StartCircuit"));
+    expect(err.message).toBe("bad batch");
+    expect(sockets[0]!.readyState).toBe(3);
+  });
+
+  test("a server Close with an error is a protocol failure; without one a network failure", async () => {
+    const a = hubWith(server((ws) => ws.deliver(frame(encode([7, "Connection closed with an error.", false])))));
+    await a.hub.connect();
+    expect((await rejection(a.hub.invoke("StartCircuit"))).reason).toBe("protocol");
+
+    const b = hubWith(server((ws) => ws.deliver(frame(encode([7, null, false])))));
+    await b.hub.connect();
+    expect((await rejection(b.hub.invoke("StartCircuit"))).reason).toBe("network");
+  });
+
+  test("pending calls settle when the socket closes or the hub is closed", async () => {
+    const a = hubWith(server((ws) => ws.serverClose(1011)));
+    await a.hub.connect();
+    expect((await rejection(a.hub.invoke("StartCircuit"))).reason).toBe("network");
+
+    const b = hubWith(server());
+    await b.hub.connect();
+    const pending = b.hub.invoke("StartCircuit");
+    b.hub.close();
+    await rejection(pending);
+  });
+
+  test("sending on a socket that isn't open throws instead of dropping", async () => {
+    const { hub } = hubWith(server());
+    expect(() => hub.send("OnRenderCompleted", 2, null)).toThrow(HubError);
+    await hub.connect();
+    hub.close();
+    expect(() => hub.send("OnRenderCompleted", 2, null)).toThrow(HubError);
+    await rejection(hub.invoke("StartCircuit"));
+  });
+
+  test("aborting the signal closes the hub", async () => {
+    const abort = new AbortController();
+    const ws = fakeWebSocket(server());
+    const hub = new BlazorHub({ origin: "https://dpd.example", userAgent: "test", fetch: negotiate, WebSocket: ws.WebSocket, signal: abort.signal });
+    await hub.connect();
+    const pending = hub.invoke("StartCircuit");
+    abort.abort();
+    expect((await rejection(pending)).reason).toBe("network");
+    expect(ws.sockets[0]!.readyState).toBe(3);
   });
 });

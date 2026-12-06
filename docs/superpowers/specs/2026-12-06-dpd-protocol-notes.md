@@ -7,7 +7,9 @@ static pages. The flow works without a browser. Plain `fetch` plus Bun's
 Cloudflare, and neither the negotiate call nor the WebSocket upgrade was
 challenged.
 
-Code: `server/lib/dpd/{msgpack-hub,render-batch,dom}.ts`, `scripts/dpd/record.ts`.
+Code: `server/lib/dpd/` (Task 17: `index.ts` exports the client; `circuit.ts` drives the
+circuit; `msgpack-hub.ts`, `render-batch.ts`, `dom.ts`, `parse.ts`, `login.ts`, `link.ts`,
+`http.ts`). `scripts/dpd/record.ts` re-records a session through `fetchDpdResults`.
 Fixtures: `tests/fixtures/dpd/public-session.json` (login page, no login),
 `tests/fixtures/dpd/session.json` (Silke's authenticated session, redacted),
 `tests/fixtures/dpd/session-dom.html` (the decoded final DOM of that session).
@@ -217,3 +219,6 @@ offset valid. The scores are unchanged.
   the first cell starts with `↳ `. Header cells sit inside a `<div>` within each `<th>`.
 - The table also holds datapunt rows (`<strong>Persoonlijk leiderschap - …`)
   after an empty `<th>` row. The parser has to stop at, or skip, those.
+- As built (Task 17): an event counts as handled when `JS.EndInvokeDotNet` for its call
+  id arrives. In the recording every render batch of an event comes before that reply.
+  The client then also waits for 250 ms without server messages before reading the DOM.

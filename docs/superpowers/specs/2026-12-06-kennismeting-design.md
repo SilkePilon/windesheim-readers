@@ -185,7 +185,7 @@ The mitigations for option 3 are:
   - **Tap a cell** to practise all KM questions of that reader × activity, shuffled.
   - **A toggle above the table, "Oefenen | Echte KM's"**, appears once a DPD import exists (§8).
 - **Right column:**
-  - **Proef-KM** (primary): for each KM reader, `questions` random KM questions (fewer if the reader has fewer), mixed.
+  - **Proef-KM** (primary): for each KM reader, `questions` random KM questions (fewer if the reader has fewer). Like the real kennismeting the round is NOT mixed: it goes by section, one reader after another in `position` order (all of the first subject, then the next…), shuffled only within each section. (Silke, 2026-12-06.)
   - **One button per reader:** all of its KM questions, shuffled, with the count shown.
   - **Zwakke punten:** the 3 weakest cells, with a hint listing them.
     - With a DPD import: the latest DPD KM with any `total > 0`. Take its cells of KM readers (via `dpdSubject`) with `total ≥ 2` and `correct/total < 0.75`, lowest share first.

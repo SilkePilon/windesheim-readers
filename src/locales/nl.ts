@@ -722,6 +722,7 @@ const nl = {
         expired: "Deze link is verlopen of al gebruikt. Vraag een nieuwe aan.",
         unavailable: "DPD reageert niet, probeer het later nog eens.",
         changed: "DPD is veranderd; ophalen werkt even niet. We zijn op de hoogte.",
+        empty: "DPD heeft nog geen kennismetingen in dit semester.",
         badLink: "Dit lijkt geen DPD-inloglink.",
         rateLimited: "Even wachten…",
         rateLimitedFor: "Even wachten… probeer het over {{time}} opnieuw.",

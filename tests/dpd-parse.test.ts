@@ -97,9 +97,35 @@ describe("parseKmTable", () => {
     expect(kind(() => parseKmTable(root))).toBe("changed");
   });
 
-  test("no Kennismeting rows is a change", () => {
+  test("renamed Kennismeting rows (their subject rows still there) are a change", () => {
     const root = sessionDom();
     for (const n of walk(root)) if (n.text?.startsWith("Kennismeting")) n.text = "Toets";
+    expect(kind(() => parseKmTable(root))).toBe("changed");
+  });
+
+  test("a valid header with no Kennismeting rows yet is empty, not a change", () => {
+    const root = sessionDom();
+    const tbody = byTag(root, "tbody").find((b) => byTag(b, "tr").some((tr) => cleanText(tr).includes("Kennismeting")))!;
+    const drop = (n: DomNode) => {
+      n.children = n.children.filter((c) => !(c.tag === "tr" && /Kennismeting \d|↳/.test(cleanText(c))));
+      for (const c of n.children) if (c.tag !== "tr") drop(c);
+    };
+    drop(tbody);
+    expect(byTag(tbody, "tr").length).toBeGreaterThan(0); // the datapunt rows stay
+    expect(kind(() => parseKmTable(root))).toBe("empty");
+  });
+
+  test("a valid header with an empty body is empty", () => {
+    const root = sessionDom();
+    for (const tbody of byTag(root, "tbody")) tbody.children = [];
+    expect(kind(() => parseKmTable(root))).toBe("empty");
+  });
+
+  test("a renamed header with no Kennismeting rows is still a change", () => {
+    const root = sessionDom();
+    for (const tbody of byTag(root, "tbody")) tbody.children = [];
+    const th = byTag(byTag(root, "thead")[0]!, "th").find((x) => cleanText(x) === "Analyseren")!;
+    setText(th, "Analyseren", "Analyse");
     expect(kind(() => parseKmTable(root))).toBe("changed");
   });
 

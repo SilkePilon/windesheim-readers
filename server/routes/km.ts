@@ -30,10 +30,13 @@ function overLimit(c: Context, mw: RateLimitMiddleware, key: string): Response |
 /**
  * The answer to a failed DPD call. Logs a fixed line with the error kind only: never the error
  * itself, whose message or cause may hold DPD's text. A changed DPD page also tells the admins.
+ * "empty" (no Kennismeting in DPD's newest semester yet) is 409: DPD is fine, there is just
+ * nothing to fetch, so it is neither reported nor stored (earlier rows stay).
  */
 function dpdFailed(c: Context, step: "request" | "import", e: unknown) {
   const kind = e instanceof DpdError ? e.kind : "error";
   console.warn(`[dpd] ${step} failed: ${kind}`);
+  if (kind === "empty" && step === "import") return c.json({ error: "empty" }, 409);
   if (kind === "changed") {
     reportDpdChanged();
     return c.json({ error: "changed" }, 503);

@@ -1,6 +1,7 @@
 // Reads the Kennismeting part of DPD's results table from the decoded DOM.
 // Strict on purpose: anything unexpected is DpdError("changed"), so a
-// half-understood table is never stored as real scores.
+// half-understood table is never stored as real scores. A table with the
+// expected header but no Kennismeting rows at all is DpdError("empty").
 import { ACTIVITIES, ACTIVITY_NAME, type DpdKm } from "../../../shared/km";
 import { byTag, cleanText, type DomNode } from "./dom";
 import { DpdError } from "./http";
@@ -78,9 +79,12 @@ export function parseKmTable(dom: DomNode): DpdKm[] {
   const tbody = elementChildren(table).find((c) => c.tag === "tbody");
   if (!tbody) throw changed("results table has no body");
 
+  const rows = rowsOf(tbody);
+  // Early in a semester DPD lists no Kennismeting yet: nothing to store, and DPD hasn't changed.
+  if (!rows.some((r) => kmRow(r) || subjectOf(r))) throw new DpdError("empty", "no Kennismeting rows yet");
+
   const kms: DpdKm[] = [];
   let current: DpdKm | undefined;
-  const rows = rowsOf(tbody);
   for (const [i, tr] of rows.entries()) {
     const tds = cellsOf(tr, "td");
     const km = kmRow(tr);
@@ -105,6 +109,5 @@ export function parseKmTable(dom: DomNode): DpdKm[] {
     }
     throw changed("unexpected row before the Kennismeting rows");
   }
-  if (kms.length === 0) throw changed("no Kennismeting rows");
   return kms;
 }

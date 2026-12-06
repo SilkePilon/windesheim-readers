@@ -9,6 +9,7 @@ describe("dpdError", () => {
     expect(dpdError(api(410, "expired"), "link")).toEqual({ kind: "expired" });
     expect(dpdError(api(502, "unavailable"), "link")).toEqual({ kind: "unavailable" });
     expect(dpdError(api(503, "changed"), "email")).toEqual({ kind: "changed" });
+    expect(dpdError(api(409, "empty"), "link")).toEqual({ kind: "empty" });
     expect(dpdError(api(503, "DISABLED"), "link")).toEqual({ kind: "disabled" });
     expect(dpdError(api(400, "BAD_LINK"), "link")).toEqual({ kind: "badLink" });
     expect(dpdError(api(500, "INTERNAL"), "link")).toEqual({ kind: "generic" });

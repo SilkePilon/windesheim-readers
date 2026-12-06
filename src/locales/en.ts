@@ -724,6 +724,7 @@ const en: Messages = {
         expired: "This link has expired or was already used. Request a new one.",
         unavailable: "DPD isn't responding, please try again later.",
         changed: "DPD has changed; fetching doesn't work for now. We know about it.",
+        empty: "DPD has no knowledge tests for this semester yet.",
         badLink: "This doesn't look like a DPD sign-in link.",
         rateLimited: "Hold on…",
         rateLimitedFor: "Hold on… try again in {{time}}.",

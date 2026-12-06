@@ -8,12 +8,13 @@ export const DPD_ORIGIN = "https://dpd.hbo-ict.org";
 export const DPD_USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
-export type DpdErrorKind = "expired" | "unavailable" | "changed";
+export type DpdErrorKind = "expired" | "unavailable" | "changed" | "empty";
 
 /**
  * expired: the login link was used or is too old.
  * unavailable: DPD is down, slow, or behind a Cloudflare challenge.
  * changed: DPD answered, but not in the shape this client understands.
+ * empty: the results table is there, but has no Kennismeting rows yet (e.g. at semester start).
  */
 export class DpdError extends Error {
   readonly kind: DpdErrorKind;

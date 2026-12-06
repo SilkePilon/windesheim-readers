@@ -5,7 +5,7 @@
 import { ApiError } from "./api";
 
 export type DpdStep = "email" | "link";
-export type DpdErrorKind = "invalidEmail" | "expired" | "unavailable" | "changed" | "badLink" | "rateLimited" | "disabled" | "generic";
+export type DpdErrorKind = "invalidEmail" | "expired" | "unavailable" | "changed" | "empty" | "badLink" | "rateLimited" | "disabled" | "generic";
 
 export interface DpdDialogState {
   step: DpdStep;
@@ -53,6 +53,8 @@ export function dpdError(e: unknown, step: DpdStep): { kind: DpdErrorKind; retry
       return { kind: "unavailable" };
     case "changed":
       return { kind: "changed" };
+    case "empty":
+      return { kind: "empty" };
     case "DISABLED":
       return { kind: "disabled" };
     case "BAD_LINK":

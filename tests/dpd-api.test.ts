@@ -72,7 +72,7 @@ const SECRET_COOKIE = "ap-auth=SECRETCOOKIEVALUE";
 const SECRET_CAUSE = "SECRETHUBCAUSE server said: stack trace";
 const SECRETS = [SECRET_EMAIL, SECRET_TOKEN, "SECRETTOKEN", SECRET_COOKIE, "SECRETCOOKIEVALUE", "SECRETHUBCAUSE"];
 
-const fail = (kind: "expired" | "unavailable" | "changed") => {
+const fail = (kind: "expired" | "unavailable" | "changed" | "empty") => {
   const e = new DpdError(kind, `${SECRET_COOKIE} ${SECRET_LINK}`);
   (e as { cause?: unknown }).cause = new Error(SECRET_CAUSE);
   return e;
@@ -294,6 +294,14 @@ describe("POST /km/dpd/import", () => {
       nextFetch = f;
       expect(await doImport("student")).toEqual({ status, json: { error } });
     }
+    expect(rows("student").map(({ userId, ...r }) => r)).toEqual([OLD]);
+  });
+
+  test("no Kennismeting rows yet is 409 empty: no admin report, earlier rows kept", async () => {
+    seedOld("student");
+    nextFetch = async () => Promise.reject(fail("empty"));
+    expect(await doImport("student")).toEqual({ status: 409, json: { error: "empty" } });
+    expect(reports()).toHaveLength(0);
     expect(rows("student").map(({ userId, ...r }) => r)).toEqual([OLD]);
   });
 

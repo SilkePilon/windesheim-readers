@@ -98,11 +98,11 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     .innerJoin(schema.reader, eq(schema.reader.id, schema.kennismetingReader.readerId))
     .where(eq(schema.kennismetingReader.kmId, km.id))
     .orderBy(asc(schema.kennismetingReader.position))
-    .all()
-    .filter((r) => admin || r.published);
+    .all();
+  // `current` is the same for everyone: if that reader is hidden from a student, no visible one is current.
   const maxQ = Math.max(0, ...kmReaders.map((r) => r.questions));
   const currentId = kmReaders.find((r) => r.questions === maxQ)?.readerId;
-  const readers = kmReaders.map((r) => ({
+  const readers = kmReaders.filter((r) => admin || r.published).map((r) => ({
     readerId: r.readerId,
     title: r.title,
     subject: r.dpdSubject,

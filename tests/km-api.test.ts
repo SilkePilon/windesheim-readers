@@ -3,6 +3,7 @@ import { websocket } from "@hono/bun";
 import { eq, inArray } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 import { env } from "../server/env";
+import { startOfDay } from "../server/lib/time";
 import { resetEmailGate } from "../server/lib/email-gate";
 
 runMigrations();
@@ -39,7 +40,8 @@ const get = async (who: keyof typeof cookies) => {
   return (await r.json()) as any;
 };
 const day = 24 * 3600 * 1000;
-const midnight = () => Math.floor(Date.now() / day) * day;
+/** Amsterdam midnight `n` days from today (noon offset keeps DST days exact). */
+const midnight = (n = 0) => startOfDay(new Date(startOfDay().getTime() + n * day + 12 * 3600e3)).getTime();
 const RS = ["kmv-r1", "kmv-r2", "kmv-r3"]; // r2 is unpublished, r3 has no questions
 const mc4 = { type: "mc" as const, options: ["a", "b", "c", "d"], answer: 0, explanation: "e" };
 const mc3 = { type: "mc" as const, options: ["a", "b", "c"], answer: 0, explanation: "e" };
@@ -65,7 +67,7 @@ beforeAll(async () => {
   q("kmv-r2q", "kmv-l2", "mc", mc4, "ontwerpen");
   db.insert(schema.question).values(qs.map((x) => ({ ...x, prompt: x.id }))).run();
   kmId = "kmv-km";
-  db.insert(schema.kennismeting).values({ id: kmId, name: "KM V", date: midnight() + 2 * day }).run();
+  db.insert(schema.kennismeting).values({ id: kmId, name: "KM V", date: midnight(2) }).run();
   db.insert(schema.kennismetingReader).values([
     { kmId, readerId: RS[0]!, questions: 20, position: 0, dpdSubject: "Infrastructuur" },
     { kmId, readerId: RS[1]!, questions: 40, position: 1, dpdSubject: "Software" },
@@ -93,7 +95,7 @@ describe("GET /km", () => {
     const s = await get("student");
     expect(s.km).toMatchObject({ id: kmId, name: "KM V", daysTo: 2, past: false });
     expect(s.readers.map((r: any) => [r.readerId, r.subject, r.code, r.questions, r.current])).toEqual([
-      [RS[0], "Infrastructuur", "IN", 20, true],
+      [RS[0], "Infrastructuur", "IN", 20, false],
       [RS[2], "Xylofoon", "XY", 10, false],
     ]);
     expect(s.cells.every((c: any) => c.readerId !== RS[1])).toBe(true);
@@ -147,7 +149,7 @@ describe("GET /km", () => {
   });
 
   test("past KM sets past; no KM gives the full empty shape", async () => {
-    db.update(schema.kennismeting).set({ date: midnight() - 3 * day }).where(eq(schema.kennismeting.id, kmId)).run();
+    db.update(schema.kennismeting).set({ date: midnight(-3) }).where(eq(schema.kennismeting.id, kmId)).run();
     const p = await get("student");
     expect(p.km).toMatchObject({ past: true, daysTo: -3 });
     db.update(schema.kennismeting).set({ date: midnight() }).where(eq(schema.kennismeting.id, kmId)).run();

@@ -606,8 +606,8 @@ const nl = {
   },
   km: {
     listen: {
-      filterLabel: "Filter",
-      all: "Alle",
+      filterLabel: "Vak",
+      all: "Alle vakken",
       continue: "Verder luisteren",
       continueAt: "Verder bij {{time}}",
       totalMinutes: "{{n}} min",
@@ -650,9 +650,9 @@ const nl = {
       luisteren: "Luisteren",
     },
     cards: {
-      filterLabel: "Filter",
-      all: "Alle",
-      unknown: "Nog niet gekend",
+      filterLabel: "Vak",
+      all: "Alle vakken",
+      unknown: "Alleen nog niet gekend",
       counter: "Kaart {{i}} van {{n}} · {{known}} van {{n}} gekend",
       flip: "Tik om om te draaien",
       notYet: "Nog niet",

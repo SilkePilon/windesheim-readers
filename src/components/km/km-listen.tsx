@@ -4,16 +4,10 @@ import { useTranslation } from "react-i18next";
 import { Headphones, Play } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { EpisodeList } from "@/components/km/episode-list";
+import { SubjectPicker } from "@/components/km/subject-picker";
 import { formatClock } from "@/lib/listen";
 import { durationMinutes } from "@/lib/episodes";
 import { useKm } from "@/lib/queries";
-import { cn } from "@/lib/utils";
-
-const chip = (on: boolean) =>
-  cn(
-    "inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-sm font-extrabold whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-    on ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground hover:bg-accent",
-  );
 
 /** The Luisteren tab: "Verder luisteren", reader chips and one section of weekly episodes per KM reader. */
 export function KmListen() {
@@ -52,19 +46,13 @@ export function KmListen() {
         </Link>
       )}
 
-      <div role="group" aria-label={t("km.listen.filterLabel")} className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0">
-        <div className="flex w-max gap-2">
-          <button type="button" aria-pressed={!readerId} className={chip(!readerId)} onClick={() => setReaderId("")}>
-            {t("km.listen.all")}
-          </button>
-          {readers.map((r) => (
-            <button key={r.readerId} type="button" aria-pressed={readerId === r.readerId} className={chip(readerId === r.readerId)} onClick={() => setReaderId(readerId === r.readerId ? "" : r.readerId)}>
-              <span lang="nl" className="sm:hidden">{r.code}</span>
-              <span lang="nl" className="hidden sm:inline">{r.subject}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <SubjectPicker
+        label={t("km.listen.filterLabel")}
+        allLabel={t("km.listen.all")}
+        subjects={readers.map((r) => ({ id: r.readerId, name: r.subject, code: r.code }))}
+        value={readerId}
+        onChange={setReaderId}
+      />
 
       {shown.map((r) => {
         const eps = byReader.get(r.readerId) ?? [];

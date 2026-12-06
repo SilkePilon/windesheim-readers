@@ -608,8 +608,8 @@ const en: Messages = {
   },
   km: {
     listen: {
-      filterLabel: "Filter",
-      all: "All",
+      filterLabel: "Subject",
+      all: "All subjects",
       continue: "Continue listening",
       continueAt: "Resume at {{time}}",
       totalMinutes: "{{n}} min",
@@ -652,9 +652,9 @@ const en: Messages = {
       luisteren: "Listen",
     },
     cards: {
-      filterLabel: "Filter",
-      all: "All",
-      unknown: "Not known yet",
+      filterLabel: "Subject",
+      all: "All subjects",
+      unknown: "Only cards not known yet",
       counter: "Card {{i}} of {{n}} · {{known}} of {{n}} known",
       flip: "Tap to flip",
       notYet: "Not yet",

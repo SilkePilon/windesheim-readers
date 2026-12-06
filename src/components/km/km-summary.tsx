@@ -4,23 +4,17 @@ import { useTranslation } from "react-i18next";
 import { FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/markdown";
+import { SubjectPicker } from "@/components/km/subject-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useKm } from "@/lib/queries";
-import { cn } from "@/lib/utils";
 
 export interface ExamSummary {
   markdown: string;
   generatedAt: number;
 }
-
-const chip = (on: boolean) =>
-  cn(
-    "inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-sm font-extrabold whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-    on ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground hover:bg-accent",
-  );
 
 export const examSummaryKey = (readerId: string) => ["reader", readerId, "exam-summary"] as const;
 
@@ -51,16 +45,12 @@ export function KmSummary() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div role="group" aria-label={t("km.summary.filterLabel")} className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0">
-        <div className="flex w-max gap-2">
-          {readers.map((r) => (
-            <button key={r.readerId} type="button" aria-pressed={readerId === r.readerId} className={chip(readerId === r.readerId)} onClick={() => setPicked(r.readerId)}>
-              <span lang="nl" className="sm:hidden">{r.code}</span>
-              <span lang="nl" className="hidden sm:inline">{r.subject}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <SubjectPicker
+        label={t("km.summary.filterLabel")}
+        subjects={readers.map((r) => ({ id: r.readerId, name: r.subject, code: r.code }))}
+        value={readerId}
+        onChange={setPicked}
+      />
 
       {summary.isError && !(summary.error instanceof ApiError && summary.error.status === 404) ? (
         <Card className="items-center gap-3 px-6 py-10 text-center">

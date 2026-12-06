@@ -5,6 +5,8 @@ import { Check, ChevronLeft, ChevronRight, Layers, RotateCcw } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { PageError } from "@/components/page";
+import { Switch } from "@/components/ui/switch";
+import { SubjectPicker } from "@/components/km/subject-picker";
 import { api } from "@/lib/api";
 import { celebrate } from "@/lib/celebrate";
 import { deckNext } from "@/lib/km-cards";
@@ -37,29 +39,20 @@ export function KmCards() {
 
   const subjects = new Map((km?.readers ?? []).map((r) => [r.readerId, r.subject]));
 
-  const chip = (on: boolean) =>
-    cn(
-      "inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-sm font-extrabold whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-      on ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground hover:bg-accent",
-    );
-
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div role="group" aria-label={t("km.cards.filterLabel")} className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0">
-        <div className="flex w-max gap-2">
-          <button type="button" aria-pressed={!readerId && filter === "all"} className={chip(!readerId && filter === "all")} onClick={() => { setReaderId(""); setFilter("all"); }}>
-            {t("km.cards.all")}
-          </button>
-          {km?.readers.map((r) => (
-            <button key={r.readerId} type="button" aria-pressed={readerId === r.readerId} className={chip(readerId === r.readerId)} onClick={() => setReaderId(readerId === r.readerId ? "" : r.readerId)}>
-              <span lang="nl" className="sm:hidden">{r.code}</span>
-              <span lang="nl" className="hidden sm:inline">{r.subject}</span>
-            </button>
-          ))}
-          <button type="button" aria-pressed={filter === "unknown"} className={chip(filter === "unknown")} onClick={() => setFilter(filter === "unknown" ? "all" : "unknown")}>
-            {t("km.cards.unknown")}
-          </button>
-        </div>
+      <div className="flex flex-col gap-3">
+        <SubjectPicker
+          label={t("km.cards.filterLabel")}
+          allLabel={t("km.cards.all")}
+          subjects={(km?.readers ?? []).map((r) => ({ id: r.readerId, name: r.subject, code: r.code }))}
+          value={readerId}
+          onChange={setReaderId}
+        />
+        <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm font-bold text-muted-foreground">
+          <Switch checked={filter === "unknown"} onCheckedChange={(on) => setFilter(on ? "unknown" : "all")} />
+          {t("km.cards.unknown")}
+        </label>
       </div>
 
       {isLoading ? (

@@ -33,6 +33,7 @@ export function KmQuestion({
   index,
   total,
   label,
+  section,
   picked,
   reveal,
   busy,
@@ -47,6 +48,8 @@ export function KmQuestion({
   total: number;
   /** "Subject · Activity · lesson code". */
   label: string;
+  /** A practice kennismeting goes by section: where this question sits (null in other rounds). */
+  section?: { n: number; count: number; subject: string; starts: boolean } | null;
   picked: number | null;
   reveal: KmQuizState["reveal"];
   busy: boolean;
@@ -97,6 +100,18 @@ export function KmQuestion({
               {t("km.quiz.stop")}
             </button>
           </div>
+          {section && (
+            <div className="space-y-1">
+              <p lang="nl" className="inline-block rounded-full bg-secondary px-3 py-1 font-heading text-xs font-bold text-secondary-foreground">
+                {t("km.quiz.section", { n: section.n, count: section.count, subject: section.subject })}
+              </p>
+              {section.starts && section.n > 1 && (
+                <p lang="nl" role="status" className="font-heading text-sm font-bold text-primary">
+                  {t("km.quiz.nextSection", { subject: section.subject })}
+                </p>
+              )}
+            </div>
+          )}
           <p lang="nl" className="font-heading text-sm font-semibold break-words text-muted-foreground">
             {label}
           </p>

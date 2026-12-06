@@ -153,6 +153,32 @@ describe("POST /km/practice", () => {
     expect(a.json.questions.filter((q: any) => q.readerId === RS[1])).toHaveLength(1);
   });
 
+  test("Proef-KM goes by section: readers in position order, shuffled only within a section", async () => {
+    // Reader 3 becomes the first section (position 0), reader 1 the second; it has 3 questions, wants 10.
+    db.insert(schema.question).values(["kmp-b0", "kmp-b1", "kmp-b2"].map((id) => ({ id, lessonId: "kmp-l3", type: "mc" as const, data: mc4, activity: "ontwerpen" as const, prompt: id }))).run();
+    const pos = (readerId: string, position: number) =>
+      db.update(schema.kennismetingReader).set({ position }).where(eq(schema.kennismetingReader.readerId, readerId)).run();
+    pos(RS[2]!, 0);
+    pos(RS[0]!, 1);
+    pos(RS[1]!, 2);
+    try {
+      for (let i = 0; i < 10; i++) {
+        const r = await practice("student", { kind: "proef" });
+        const order = r.json.questions.map((x: any) => x.readerId);
+        expect(order).toEqual([RS[2], RS[2], RS[2], RS[0], RS[0], RS[0], RS[0], RS[0]]);
+        expect(r.json.questions.slice(0, 3).map((x: any) => x.id).sort()).toEqual(["kmp-b0", "kmp-b1", "kmp-b2"]);
+      }
+      // The hidden reader 2 contributes no section for a student, but does for an admin (position 2, last).
+      const a = await practice("admin", { kind: "proef" });
+      expect(a.json.questions.map((x: any) => x.readerId)).toEqual([RS[2], RS[2], RS[2], RS[0], RS[0], RS[0], RS[0], RS[0], RS[1]]);
+    } finally {
+      pos(RS[0]!, 0);
+      pos(RS[1]!, 1);
+      pos(RS[2]!, 2);
+      db.delete(schema.question).where(inArray(schema.question.id, ["kmp-b0", "kmp-b1", "kmp-b2"])).run();
+    }
+  });
+
   test("ids must all be KM questions", async () => {
     expect((await practice("student", { kind: "ids", ids: ["kmp-a0", "kmp-m3"] })).status).toBe(400);
     expect((await practice("student", { kind: "ids", ids: ["kmp-a0", "kmp-r2q"] })).status).toBe(400);

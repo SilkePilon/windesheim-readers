@@ -778,6 +778,8 @@ const nl = {
       emptyHint: "Er zijn (nog) geen vragen voor de kennismeting die hierbij passen. Kies iets anders in de tabel.",
       stop: "Stoppen en uitslag zien",
       toResults: "Naar de uitslag",
+      section: "Deel {{n}} van {{count}} · {{subject}}",
+      nextSection: "Volgende deel: {{subject}}",
       good: "Goed.",
       wrong: "Fout. Het juiste antwoord is {{letter}}.",
       source: "{{code}} · reader p. {{from}}–{{to}}",

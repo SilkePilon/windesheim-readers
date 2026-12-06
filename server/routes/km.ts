@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { activeKm, getKmSettings, kmCards, kmQuestionIds, kmView } from "../lib/km";
@@ -143,7 +143,9 @@ export const km = new Hono<AppEnv>()
     switch (body.kind) {
       case "proef": {
         title = "Proef kennismeting";
-        const kr = db.select().from(schema.kennismetingReader).where(eq(schema.kennismetingReader.kmId, active.id)).all();
+        // Like the real test: one section per subject in `position` order, shuffled only within a section.
+        const kr = db.select().from(schema.kennismetingReader).where(eq(schema.kennismetingReader.kmId, active.id))
+          .orderBy(asc(schema.kennismetingReader.position)).all();
         for (const r of kr) picked.push(...shuffle(all.filter((q) => q.readerId === r.readerId)).slice(0, r.questions));
         break;
       }
@@ -179,7 +181,7 @@ export const km = new Hono<AppEnv>()
       }
     }
     if (!picked.length) return c.json({ error: "EMPTY" }, 400);
-    picked = shuffle(picked);
+    if (body.kind !== "proef") picked = shuffle(picked);
 
     const rows = db
       .select({ q: schema.question, code: schema.lesson.code, start: schema.lesson.startPage, end: schema.lesson.endPage })

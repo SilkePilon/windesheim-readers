@@ -780,6 +780,8 @@ const en: Messages = {
       emptyHint: "There are no knowledge test questions that fit this (yet). Pick something else in the table.",
       stop: "Stop and see results",
       toResults: "See results",
+      section: "Part {{n}} of {{count}} · {{subject}}",
+      nextSection: "Next part: {{subject}}",
       good: "Correct.",
       wrong: "Wrong. The correct answer is {{letter}}.",
       source: "{{code}} · reader p. {{from}}–{{to}}",

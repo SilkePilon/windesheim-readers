@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { initKmQuiz, kmQuizReducer, makePerms, roundCells, roundScore, type KmQuizQuestion, type KmQuizState } from "../src/lib/km-quiz";
+import { initKmQuiz, kmQuizReducer, makePerms, roundCells, roundScore, sectionAt, sectionsOf, type KmQuizQuestion, type KmQuizState } from "../src/lib/km-quiz";
 
 const q = (id: string, readerId = "r1", activity: KmQuizQuestion["activity"] = "analyseren"): KmQuizQuestion => ({
   id,
@@ -138,5 +138,28 @@ describe("round results", () => {
       { readerId: "r1", activity: "analyseren", total: 2, answered: 2, correct: 1 },
       { readerId: "r2", activity: "realiseren", total: 1, answered: 1, correct: 1 },
     ]);
+  });
+});
+
+describe("sections", () => {
+  const qs = [q("a", "r2"), q("b", "r2"), q("c", "r1"), q("d", "r3"), q("e", "r3")];
+  test("sectionsOf groups consecutive questions of one reader", () => {
+    expect(sectionsOf(qs)).toEqual([
+      { readerId: "r2", start: 0, length: 2 },
+      { readerId: "r1", start: 2, length: 1 },
+      { readerId: "r3", start: 3, length: 2 },
+    ]);
+    expect(sectionsOf([])).toEqual([]);
+  });
+  test("a reader that comes back later is a separate section", () => {
+    expect(sectionsOf([q("a", "r1"), q("b", "r2"), q("c", "r1")]).map((s) => s.readerId)).toEqual(["r1", "r2", "r1"]);
+  });
+  test("sectionAt finds the section and its number", () => {
+    const secs = sectionsOf(qs);
+    expect(sectionAt(secs, 0)).toEqual({ section: secs[0]!, number: 0 });
+    expect(sectionAt(secs, 1)?.number).toBe(0);
+    expect(sectionAt(secs, 2)?.number).toBe(1);
+    expect(sectionAt(secs, 4)?.number).toBe(2);
+    expect(sectionAt(secs, 5)).toBeNull();
   });
 });

@@ -125,3 +125,27 @@ export function roundCells(questions: KmQuizQuestion[], answers: Pick<KmAnswer, 
 
 /** A–D for a display position. */
 export const optionLetter = (k: number) => "ABCD"[k] ?? "";
+
+/** A run of consecutive questions of one reader (a "section" of a practice kennismeting). */
+export interface KmSection {
+  readerId: string;
+  start: number;
+  length: number;
+}
+
+/** The consecutive same-reader runs of a round's questions. */
+export function sectionsOf(questions: Pick<KmQuizQuestion, "readerId">[]): KmSection[] {
+  const out: KmSection[] = [];
+  questions.forEach((q, i) => {
+    const last = out[out.length - 1];
+    if (last && last.readerId === q.readerId) last.length++;
+    else out.push({ readerId: q.readerId, start: i, length: 1 });
+  });
+  return out;
+}
+
+/** The section holding question `index`, with its 0-based number. */
+export function sectionAt(sections: KmSection[], index: number): { section: KmSection; number: number } | null {
+  const number = sections.findIndex((s) => index >= s.start && index < s.start + s.length);
+  return number < 0 ? null : { section: sections[number]!, number };
+}

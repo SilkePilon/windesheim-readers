@@ -12,7 +12,7 @@ import { KmQuestion } from "@/components/km/km-question";
 import { KmResults } from "@/components/km/km-results";
 import { ApiError, api } from "@/lib/api";
 import { readKmMode, useStartPractice } from "@/lib/km";
-import { initKmQuiz, kmQuizReducer, makePerms, type KmQuizQuestion } from "@/lib/km-quiz";
+import { initKmQuiz, kmQuizReducer, makePerms, sectionAt, sectionsOf, type KmQuizQuestion } from "@/lib/km-quiz";
 import { withViewTransition } from "@/lib/motion";
 import { notifyError } from "@/lib/notify-error";
 import { qk, useKm } from "@/lib/queries";
@@ -174,6 +174,11 @@ function KmPractice({ body }: { body: KmPracticeBody }) {
   const readerOf = (id: string) => readers.find((r) => r.readerId === id);
   const topicOf = (qq: KmQuizQuestion) =>
     [readerOf(qq.readerId)?.subject, qq.activity ? ACTIVITY_NAME[qq.activity] : null].filter(Boolean).join(" · ");
+  const sections = body.kind === "proef" ? sectionsOf(s.questions) : [];
+  const at = sectionAt(sections, s.index);
+  const section = at
+    ? { n: at.number + 1, count: sections.length, subject: readerOf(at.section.readerId)?.subject ?? "", starts: s.index === at.section.start }
+    : null;
   const title = round ? roundTitle(body, readers, t, round.title) : "";
 
   let content: ReactNode;
@@ -238,6 +243,7 @@ function KmPractice({ body }: { body: KmPracticeBody }) {
         index={s.index}
         total={s.questions.length}
         label={[topicOf(q), q.lessonCode].filter(Boolean).join(" · ")}
+        section={section}
         picked={s.picked}
         reveal={s.reveal}
         busy={busy}

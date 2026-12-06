@@ -12,9 +12,8 @@ import { api, ApiError } from "@/lib/api";
 import { celebrate } from "@/lib/celebrate";
 import { episodeAudioSource } from "@/lib/listen";
 import { qk, useInvalidateProgress, useKm } from "@/lib/queries";
-import { EPISODE_DONE_SHARE } from "@/lib/episodes";
 import type { EpisodeMeta } from "@/lib/types";
-import { XP } from "@shared/game";
+import { LISTENED_SHARE, XP } from "@shared/game";
 
 /** `/km/luisteren/:readerId/:week`: the weekly episode in the shared listen player. */
 export default function KmEpisodePage() {
@@ -98,7 +97,7 @@ function EpisodePlayer({ readerId, ep }: { readerId: string; ep: EpisodeMeta }) 
         source={source}
         header={({ playing }) => <Cover code={`W${ep.week}`} title={ep.title} playing={playing} badge={t("km.listen.episode.badge")} />}
         meta={{ title: `${weekLabel} · ${ep.title}`, artist: "Windesheim Readers" }}
-        awarded={ep.totalMs > 0 && ep.listenMs >= EPISODE_DONE_SHARE * ep.totalMs}
+        awarded={ep.totalMs > 0 && ep.listenMs >= LISTENED_SHARE * ep.totalMs}
         xp={XP.episodeListen}
         xpHint={t("km.listen.episode.xpHint", { xp: XP.episodeListen })}
         onProgress={(body) => {

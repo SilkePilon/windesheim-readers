@@ -11,7 +11,7 @@ export interface BadgeStatus {
 import type { QuestId } from "@shared/quests";
 import type { Activity } from "@shared/km";
 
-export type { Activity, DpdKm, KmCell, KmEpisodes, KmReader, KmView } from "@shared/km";
+export type { Activity, DpdKm, KmCard, KmCell, KmEpisodes, KmReader, KmView } from "@shared/km";
 
 /** POST /km/practice: which KM questions a practice round draws (see server/lib/input.ts `kmPractice`). */
 export type KmPracticeBody =
@@ -323,12 +323,3 @@ export interface FeedbackList {
   items: FeedbackRow[];
 }
 
-/** GET /km/cards: a flashcard of a KM reader with this user's known state. */
-export interface KmCard {
-  id: string;
-  readerId: string;
-  lessonCode: string;
-  front: string;
-  back: string;
-  known: boolean;
-}

@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { shuffle } from "./answers";
-import { episodeTotalMs, LISTENED_SHARE } from "./visibility";
+import { episodeTotalMs } from "./visibility";
+import { LISTENED_SHARE } from "../../shared/game";
 import { daysBetween, dayKey, startOfDay } from "./time";
 import { loadDpdResults } from "./dpd-import";
 import {
@@ -12,6 +13,7 @@ import {
   weakCells,
   type Activity,
   type DpdKm,
+  type KmCard,
   type KmCell,
   type KmEpisodes,
   type KmView,
@@ -254,15 +256,6 @@ function kmEpisodes(user: User, readerIds: string[]): { episodes: KmEpisodes[]; 
       }),
   }));
   return { episodes, resume };
-}
-
-export interface KmCard {
-  id: string;
-  readerId: string;
-  lessonCode: string;
-  front: string;
-  back: string;
-  known: boolean;
 }
 
 /**

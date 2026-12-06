@@ -1,9 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 
-/** An episode or lesson summary counts as heard at this share of its length. */
-export const LISTENED_SHARE = 0.9;
-
 /** Total playing time of an episode (or any chaptered audio) in ms. */
 export const episodeTotalMs = (chapters: { durationMs: number }[]) => chapters.reduce((a, c) => a + c.durationMs, 0);
 

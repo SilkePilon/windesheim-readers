@@ -2,6 +2,9 @@
 
 export const DAILY_XP_GOAL = 50;
 
+/** An episode or lesson summary counts as heard at this share of its length. */
+export const LISTENED_SHARE = 0.9;
+
 export const XP = {
   summaryRead: 5,
   card: { 1: 1, 2: 2, 3: 3, 4: 3 } as Record<number, number>, // by FSRS rating

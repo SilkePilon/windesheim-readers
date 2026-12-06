@@ -23,7 +23,7 @@ import { getQuests, recordQuestEvent } from "../lib/quests";
 import { awardWithQuests } from "../lib/award";
 import { badgeOverview, checkBadges, eventsForReason } from "../lib/badges";
 import type { QuestEvent } from "../../shared/quests";
-import { computeMastery, levelFromXp, quizXpFactor, quizXpPerCorrect, XP, type BadgeId } from "../../shared/game";
+import { computeMastery, levelFromXp, LISTENED_SHARE, quizXpFactor, quizXpPerCorrect, XP, type BadgeId } from "../../shared/game";
 import { isBadgeId } from "../../shared/badges";
 import { getPageText } from "../ai/pipeline";
 import { gradeExplanation, gradeOpenAnswer, tutorInstructions } from "../ai/tutor";
@@ -33,7 +33,6 @@ import { aiStubEnabled } from "../ai/speech";
 import { chapterPath, PUBLIC_AUDIO_COLUMNS, publicAudio } from "../ai/audio";
 import { serveChapter } from "../lib/audio-file";
 import * as input from "../lib/input";
-import { LISTENED_SHARE } from "../lib/visibility";
 
 /** Today's quiz XP factor for this user and lesson (diminishing after 3 quizzes per day). */
 async function todayQuizFactor(userId: string, lessonId: string) {

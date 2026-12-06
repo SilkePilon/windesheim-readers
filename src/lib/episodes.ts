@@ -1,14 +1,12 @@
 /** Pure helpers for the weekly audio episodes (no React or i18n). */
 
 import type { EpisodeListItem } from "@/lib/types";
-
-/** Same share as the server's `LISTENED_SHARE`: an episode counts as heard at 90%. */
-export const EPISODE_DONE_SHARE = 0.9;
+import { LISTENED_SHARE } from "@shared/game";
 
 type EpisodeRow = EpisodeListItem;
 
 /** Heard far enough to count (and to show the check). */
-export const episodeDone = (ep: EpisodeRow) => ep.done ?? (ep.durationSec > 0 && ep.listenMs >= EPISODE_DONE_SHARE * ep.durationSec * 1000);
+export const episodeDone = (ep: EpisodeRow) => ep.done ?? (ep.durationSec > 0 && ep.listenMs >= LISTENED_SHARE * ep.durationSec * 1000);
 
 /** Where the resume bar stands (0..1); 0 when not started or done. */
 export function episodeResume(ep: EpisodeRow): number {

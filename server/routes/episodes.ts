@@ -4,12 +4,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { limits } from "../limits";
 import { requireUser, type AppEnv } from "../middleware";
-import { episodeTotalMs, LISTENED_SHARE, visibleReader } from "../lib/visibility";
+import { episodeTotalMs, visibleReader } from "../lib/visibility";
 import { award } from "./learn";
 import { episodeChapterPath } from "../ai/episodes";
 import { serveChapter } from "../lib/audio-file";
 import { hashSeed } from "../../shared/rng";
-import { XP } from "../../shared/game";
+import { LISTENED_SHARE, XP } from "../../shared/game";
 import * as input from "../lib/input";
 
 const positiveInt = (v: string) => (/^\d{1,6}$/.test(v) && Number(v) >= 1 ? Number(v) : null);

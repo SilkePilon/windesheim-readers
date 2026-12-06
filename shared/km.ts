@@ -107,6 +107,15 @@ export interface DpdKm {
   totals: Record<Activity, { correct: number; total: number } | null>;
   subjects: { subject: string; cells: Record<Activity, { correct: number; total: number } | null> }[];
 }
+/** GET /km/cards: a flashcard of a kennismeting reader with this user's known state. */
+export interface KmCard {
+  id: string;
+  readerId: string;
+  lessonCode: string;
+  front: string;
+  back: string;
+  known: boolean;
+}
 export interface KmEpisodes {
   readerId: string;
   episodes: { week: number; title: string; durationSec: number; positionMs: number; listenMs: number; done: boolean }[];

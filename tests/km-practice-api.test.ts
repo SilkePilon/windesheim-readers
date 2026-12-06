@@ -240,6 +240,18 @@ describe("finish", () => {
     expect((await finish("student", s)).status).toBe(200);
   });
 
+  test("a new KM session drops the user's previous KM session only", async () => {
+    const lesson = (await (await fetch(`${base}/api/lessons/kmp-l1/quiz`, { headers: { cookie: cookies.student } })).json()) as any;
+    const first = (await practice("student", { kind: "ids", ids: ["kmp-a0"] })).json.sessionId;
+    const others = (await practice("admin", { kind: "ids", ids: ["kmp-a0"] })).json.sessionId;
+    const second = (await practice("student", { kind: "ids", ids: ["kmp-a1"] })).json.sessionId;
+    expect((await finish("student", first)).json).toEqual({ error: "NO_SESSION" });
+    expect((await finish("student", second)).status).toBe(200);
+    expect((await finish("admin", others)).status).toBe(200);
+    // The lesson quiz started before is untouched.
+    expect((await post("student", "/lessons/kmp-l1/quiz/submit", { sessionId: lesson.sessionId })).status).toBe(200);
+  });
+
   test("a KM session cannot be submitted as a lesson quiz", async () => {
     const s = (await practice("student", { kind: "ids", ids: ["kmp-a0"] })).json.sessionId;
     expect((await post("student", "/lessons/kmp-l1/quiz/submit", { sessionId: s })).status).toBe(400);

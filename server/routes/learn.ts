@@ -58,9 +58,12 @@ export interface QuizSession {
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000;
 const quizSessions = new Map<string, QuizSession>();
 
+/** A new quiz session. A user has at most one open KM practice session: a new one drops the previous one. */
 export function createQuizSession(userId: string, lessonId: string | null, questionIds: string[], extra: Pick<QuizSession, "kmId"> = {}) {
   const cutoff = Date.now() - SESSION_TTL_MS;
-  for (const [id, s] of quizSessions) if (s.createdAt < cutoff) quizSessions.delete(id);
+  for (const [id, s] of quizSessions) {
+    if (s.createdAt < cutoff || (extra.kmId && s.kmId && s.userId === userId)) quizSessions.delete(id);
+  }
   const id = nanoid();
   quizSessions.set(id, { userId, lessonId, questionIds, results: new Map(), createdAt: Date.now(), ...extra });
   return id;

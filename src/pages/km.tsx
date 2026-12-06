@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ClipboardCheck, Hourglass } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { PageError, PageSpinner } from "@/components/page";
 import { KM_TABS, KmHeader, KmTabs, type KmTab } from "@/components/km/km-header";
 import { KmCards } from "@/components/km/km-cards";
 import { KmListen } from "@/components/km/km-listen";
+import { KmSummary } from "@/components/km/km-summary";
 import { KmLegend, KmTable } from "@/components/km/km-table";
 import { PracticePanel } from "@/components/km/practice-panel";
 import { useStartPractice } from "@/lib/km";
@@ -38,7 +39,7 @@ export default function KmPage() {
             <KmTabs value={tab} onChange={(next) => setParams(next === "oefentoets" ? {} : { tab: next }, { replace: true })} />
           </div>
           <div role="tabpanel" id="km-panel" aria-labelledby={`km-tab-${tab}`}>
-            {tab === "oefentoets" ? <Oefentoets view={data} /> : tab === "kaarten" ? <KmCards /> : tab === "luisteren" ? <KmListen /> : <ComingSoon />}
+            {tab === "oefentoets" ? <Oefentoets view={data} /> : tab === "kaarten" ? <KmCards /> : tab === "luisteren" ? <KmListen /> : <KmSummary />}
           </div>
         </>
       )}
@@ -65,19 +66,6 @@ function Oefentoets({ view }: { view: KmView }) {
       </Card>
       <PracticePanel view={view} onStart={start} />
     </div>
-  );
-}
-
-function ComingSoon() {
-  const { t } = useTranslation();
-  return (
-    <Card className="items-center gap-3 px-6 py-10 text-center">
-      <div className="grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
-        <Hourglass className="size-7" aria-hidden />
-      </div>
-      <h2 className="font-heading text-lg font-semibold text-balance">{t("km.soon.title")}</h2>
-      <p className="max-w-sm text-sm font-semibold text-balance text-muted-foreground">{t("km.soon.hint")}</p>
-    </Card>
   );
 }
 

@@ -66,6 +66,7 @@ import { LIMITS } from "@shared/limits";
 
 // The "Audio" tab (weekly episodes) is its own chunk.
 const EpisodesCard = lazy(() => import("@/components/admin/episodes-card").then((m) => ({ default: m.EpisodesCard })));
+const ExamSummaryCard = lazy(() => import("@/components/admin/exam-summary-card").then((m) => ({ default: m.ExamSummaryCard })));
 /** Tab triggers, as the lesson editor's. */
 const TAB =
   "h-auto rounded-[9px] px-3 py-1.5 text-[13px] font-bold text-muted-foreground data-active:bg-card data-active:text-foreground data-active:shadow-none data-active:ring-1 data-active:ring-border dark:data-active:border-transparent dark:data-active:bg-card";
@@ -716,6 +717,7 @@ export default function AdminReaderPage() {
           <Suspense fallback={<PageSpinner />}>
             <div className="flex flex-col gap-4">
               <EpisodesCard readerId={id} active={tab === "audio"} />
+              <ExamSummaryCard readerId={id} />
             </div>
           </Suspense>
         </TabsContent>

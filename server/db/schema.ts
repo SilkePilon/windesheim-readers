@@ -1,6 +1,7 @@
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import type { FeedbackContext } from "../../shared/feedback";
+import type { Activity } from "../../shared/km";
 
 const now = sql`(unixepoch() * 1000)`;
 const ts = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -19,6 +20,8 @@ export const user = sqliteTable("user", {
   nickname: text("nickname"),
   showOnLeaderboard: integer("show_on_leaderboard", { mode: "boolean" }).notNull().default(true),
   locale: text("locale", { enum: ["nl", "en"] }), // null = never chosen (UI follows the browser)
+  /** Email used for DPD (Kennismeting) results; null = not set. */
+  dpdEmail: text("dpd_email"),
 });
 
 export const session = sqliteTable("session", {
@@ -79,8 +82,6 @@ export const reader = sqliteTable("reader", {
   status: text("status").$type<ReaderStatus>().notNull().default("extracting"),
   error: text("error"),
   published: integer("published", { mode: "boolean" }).notNull().default(false),
-  /** Exam day: ms at 00:00 Europe/Amsterdam. */
-  examDate: integer("exam_date", { mode: "number" }),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().default(now),
 });
@@ -156,6 +157,8 @@ export const question = sqliteTable(
     prompt: text("prompt").notNull(),
     data: text("data", { mode: "json" }).$type<QuestionData>().notNull(),
     difficulty: integer("difficulty").notNull().default(2), // 1..3
+    /** Kennismeting activity tag; null = untagged. */
+    activity: text("activity").$type<Activity>(),
   },
   (t) => [index("question_lesson_idx").on(t.lessonId)],
 );
@@ -211,18 +214,6 @@ export const readerEpisode = sqliteTable(
   (t) => [primaryKey({ columns: [t.readerId, t.week] })],
 );
 
-export type ConceptMapStatus = "pending" | "generating" | "ready" | "error";
-
-/** One concept map per reader (shape defined with the generator). */
-export const conceptMap = sqliteTable("concept_map", {
-  readerId: text("reader_id").primaryKey().references(() => reader.id, { onDelete: "cascade" }),
-  status: text("status").$type<ConceptMapStatus>().notNull().default("pending"),
-  error: text("error"),
-  data: text("data", { mode: "json" }).$type<import("../../shared/concept-map").ConceptMapData>(),
-  editedAt: ts("edited_at"),
-  updatedAt: ts("updated_at").notNull().default(now),
-});
-
 // ---------- learning state ----------
 
 export const cardReview = sqliteTable(
@@ -241,6 +232,7 @@ export const cardReview = sqliteTable(
     lapses: integer("lapses").notNull(),
     state: integer("state").notNull(),
     lastReview: ts("last_review"),
+    lastRating: integer("last_rating"),
   },
   (t) => [primaryKey({ columns: [t.userId, t.flashcardId] }), index("card_review_due_idx").on(t.userId, t.due)],
 );
@@ -382,23 +374,6 @@ export const feedback = sqliteTable(
   (t) => [index("feedback_status_created_idx").on(t.status, t.createdAt)],
 );
 
-/** Per student, reader and Amsterdam day (YYYY-MM-DD): what the daily learning session did. */
-export const readerSessionDay = sqliteTable(
-  "reader_session_day",
-  {
-    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    readerId: text("reader_id").notNull().references(() => reader.id, { onDelete: "cascade" }),
-    day: text("day").notNull(),
-    sessions: integer("sessions").notNull().default(0),
-    completedAt: ts("completed_at"),
-    xp: integer("xp").notNull().default(0),
-    cards: integer("cards").notNull().default(0),
-    questions: integer("questions").notNull().default(0),
-    correct: integer("correct").notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.readerId, t.day] })],
-);
-
 export const episodeProgress = sqliteTable(
   "episode_progress",
   {
@@ -425,3 +400,67 @@ export const questionResult = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.questionId] })],
 );
+
+// ---------- kennismeting ----------
+
+export const kennismeting = sqliteTable("kennismeting", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** KM day: ms at 00:00 Europe/Amsterdam. */
+  date: integer("date", { mode: "number" }).notNull(),
+  dpdNumber: integer("dpd_number"),
+  createdAt: ts("created_at").notNull().default(now),
+});
+
+export const kennismetingReader = sqliteTable(
+  "kennismeting_reader",
+  {
+    kmId: text("km_id").notNull().references(() => kennismeting.id, { onDelete: "cascade" }),
+    readerId: text("reader_id").notNull().references(() => reader.id, { onDelete: "cascade" }),
+    questions: integer("questions").notNull().default(20),
+    position: integer("position").notNull(),
+    dpdSubject: text("dpd_subject").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kmId, t.readerId] })],
+);
+
+/** Per user per day (YYYY-MM-DD, Europe/Amsterdam) KM practice totals. */
+export const kmDay = sqliteTable(
+  "km_day",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    answered: integer("answered").notNull().default(0),
+    correct: integer("correct").notNull().default(0),
+    xp: integer("xp").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+export const dpdResult = sqliteTable(
+  "dpd_result",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    km: integer("km").notNull(),
+    subject: text("subject").notNull(),
+    activity: text("activity").notNull(),
+    correct: integer("correct").notNull(),
+    total: integer("total").notNull(),
+    fetchedAt: ts("fetched_at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.km, t.subject, t.activity] })],
+);
+
+export type ReaderSummaryStatus = "generating" | "ready" | "error";
+
+export const readerSummary = sqliteTable("reader_summary", {
+  readerId: text("reader_id").primaryKey().references(() => reader.id, { onDelete: "cascade" }),
+  status: text("status").$type<ReaderSummaryStatus>().notNull().default("generating"),
+  error: text("error"),
+  markdown: text("markdown"),
+  generatedAt: ts("generated_at"),
+  provider: text("provider"),
+  model: text("model"),
+  /** The lessons (and their generation time) this summary was made from, to detect staleness. */
+  sourceSnapshot: text("source_snapshot", { mode: "json" }).$type<{ id: string; generatedAt: number }[]>(),
+});

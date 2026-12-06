@@ -79,6 +79,7 @@ export function useListenPlayer(
     onAward,
     onProgress,
     awarded = false,
+    onEnded,
   }: {
     meta: ListenMeta;
     onAward?: (award: XpResult, progress: ListenReport) => void;
@@ -86,6 +87,8 @@ export function useListenPlayer(
     onProgress?: (progress: ListenReport) => void;
     /** The award was already paid: never fire `onAward`. */
     awarded?: boolean;
+    /** The last chapter finished playing. */
+    onEnded?: () => void;
   },
 ) {
   const chapters = useMemo(() => source.chapters.map((c) => ({ ...c, url: source.chapterUrl(c.n) })), [source]);
@@ -131,6 +134,8 @@ export function useListenPlayer(
   onAwardRef.current = onAward;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -386,6 +391,7 @@ export function useListenPlayer(
             setPlaying(false);
             setPosition(total);
             reportRef.current();
+            onEndedRef.current?.();
           }
         }),
         on("error", () => {

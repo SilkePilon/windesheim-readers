@@ -1,0 +1,464 @@
+<title>KM5 oefenen</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Outfit:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: leren voor een toets, rustig en duidelijk
+   IDEA het KM-overzicht uit Ans (vak x activiteit, gekleurde cellen) dat volloopt terwijl je oefent
+   PICTURE de grote KM5-tabel: 4 vakken x 5 activiteiten; een cel aanklikken = die vragen oefenen
+   COLOUR wit / nachtblauw, inkt #17202b, Ans-celkleuren blauw, lichtgroen, groen, turquoise; accent Ans-blauw
+   TYPE Outfit 700 koppen + Atkinson Hyperlegible tekst
+   LAYOUT laptop: titel en tabs boven, tabel breed links, startknoppen rechts; telefoon: titel, tabel, knoppen */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1620);--ink:light-dark(#17202b,#e6ecf2);--muted:light-dark(#55616e,#a1b1c1);--line:light-dark(#dde3e9,#263445);--surface:light-dark(#f2f5f8,#152130);--accent:light-dark(#1d6db3,#66afee);--accent-ink:light-dark(#ffffff,#08131e);--ok:light-dark(#17803f,#55d391);--ok-bg:light-dark(#e2f4e8,#11301f);--nok:light-dark(#bf3434,#ff8f8f);--nok-bg:light-dark(#fbe6e6,#381616);--c-leeg:light-dark(#d8dde3,#2b3847);--c-laag:#4a98da;--c-mid:#8dcc6b;--c-hoog:#68be6d;--c-top:#22b088;--cel-ink:#0e1c28}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;margin:0;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,system-ui,sans-serif;line-height:1.1;letter-spacing:-.015em;margin:0;font-weight:700}
+h1{font-size:clamp(32px,5vw,46px)}
+h2{font-size:clamp(22px,3vw,28px)}
+h3{font-size:20px;margin-top:28px}
+p{margin:.5em 0}
+button{font:inherit;color:inherit}
+code,pre{font-family:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;font-size:.88em}
+code{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:0 .25em}
+pre{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;line-height:1.45}
+pre code{background:none;border:0;padding:0;font-size:15px}
+.band{padding-block:clamp(18px,3vw,36px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+.smal{max-width:760px}
+.scroll{overflow-x:auto}
+.sub{color:var(--muted);font-size:15px}
+header.band{padding-bottom:0}
+.kop{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px}
+nav.tabs{display:flex;gap:2px;margin-top:18px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;cursor:pointer;white-space:nowrap;color:var(--muted);font-weight:700}
+nav.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.start{display:grid;gap:28px}
+@media(min-width:900px){.start{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start}}
+table.km{width:100%;border-collapse:separate;border-spacing:3px;font-variant-numeric:tabular-nums;margin-top:14px}
+table.km th{font-size:14px;font-weight:700;text-align:left;padding:8px 8px;vertical-align:bottom}
+table.km tbody th{font-size:16px;vertical-align:middle}
+table.km td{padding:0;height:58px;font-size:18px;color:var(--cel-ink);border-radius:3px}
+table.km td>button,table.km td>span{display:flex;align-items:center;width:100%;height:100%;padding:0 10px;background:none;border:0;color:inherit;text-align:left;cursor:pointer;border-radius:3px}
+table.km td>span{cursor:default}
+table.km td button:hover{outline:2px solid var(--ink);outline-offset:-2px}
+table.km small{font-size:14px;opacity:.8;margin-left:4px}
+table.km td.tot{font-weight:700}
+.c-leeg{background:var(--c-leeg)}.c-laag{background:var(--c-laag)}.c-mid{background:var(--c-mid)}.c-hoog{background:var(--c-hoog)}.c-top{background:var(--c-top)}
+td.geen{background:none;color:var(--muted)!important;text-align:center}
+.kort{display:none}
+@media(max-width:640px){.lang{display:none}.kort{display:inline}table.km td{height:50px;font-size:16px}table.km small{display:block;margin:0;font-size:12px}table.km td>button,table.km td>span{padding:0 6px;flex-direction:column;justify-content:center;align-items:flex-start}table.km th{padding:6px 4px;font-size:13px}}
+.sleutel{font-size:14px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 14px}
+.sleutel i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.knoppen{display:grid;gap:10px}
+.knop{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px;cursor:pointer;font-weight:700;min-height:48px}
+.knop span{display:block;font-weight:400;font-size:14px;color:var(--muted)}
+.knop:hover{border-color:var(--accent)}
+.knop:disabled{opacity:.5;cursor:default}
+.primair{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.primair span{color:inherit;opacity:.85}
+.rij{display:flex;flex-wrap:wrap;gap:8px}
+.vakken{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:8px 14px 12px;margin:0}
+legend{font-size:14px;color:var(--muted);padding:0 4px}
+fieldset label{display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer}
+input[type=radio]{width:18px;height:18px;accent-color:var(--accent)}
+.link{background:none;border:0;color:var(--accent);cursor:pointer;padding:6px 0;text-decoration:underline;font-size:15px}
+.voortgang{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;font-size:15px;color:var(--muted)}
+.voortgang b{color:var(--ink)}
+.balk{height:6px;background:var(--surface);border-radius:3px;margin:8px 0 22px;overflow:hidden}
+.balk i{display:block;height:100%;background:var(--accent);width:0}
+.vraag{font-size:20px;line-height:1.45}
+.vraag p:first-child{margin-top:0}
+.opties{display:grid;gap:10px;margin-top:18px}
+.optie{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;text-align:left;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;min-height:52px}
+.optie>b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--surface);font-size:15px}
+.optie p{margin:0}
+.optie:hover:not(:disabled){border-color:var(--accent)}
+.optie.gekozen{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+.optie.juist{border-color:var(--ok);background:var(--ok-bg)}
+.optie.fout{border-color:var(--nok);background:var(--nok-bg)}
+.optie:disabled{cursor:default;color:var(--ink)}
+.uitleg{margin-top:18px;border-left:4px solid var(--accent);padding:4px 0 4px 16px}
+.oordeel{font-weight:700;font-size:18px}
+.ok{color:var(--ok)}.nok{color:var(--nok)}
+.bron{font-size:14px;color:var(--muted)}
+.verder{margin-top:20px;display:flex;justify-content:flex-end}
+.verder .knop{width:auto;min-width:160px;text-align:center}
+.foutlijst{padding-left:22px}
+.foutlijst li{padding:14px 0;border-bottom:1px solid var(--line)}
+.kaart{display:flex;flex-direction:column;justify-content:center;gap:14px;width:100%;min-height:300px;margin:16px 0;padding:28px;border:1.5px solid var(--line);border-radius:16px;background:var(--surface);cursor:pointer;text-align:center}
+.kaart.om{background:var(--bg);border-color:var(--accent)}
+.k-vak{font-size:14px;color:var(--muted)}
+.k-tekst{font-size:clamp(20px,3.2vw,26px);line-height:1.35;font-family:Outfit,system-ui,sans-serif;font-weight:500}
+.kaart.om .k-tekst{font-family:inherit;font-size:clamp(18px,2.6vw,21px);font-weight:400}
+.k-hint{font-size:13px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.samenvatting{max-width:760px}
+.samenvatting h2{margin-top:30px;font-size:24px}
+.samenvatting h3{margin-top:22px;font-size:19px}
+.samenvatting ul,.samenvatting ol{padding-left:22px}
+.samenvatting li{margin:3px 0}
+.samenvatting table{border-collapse:collapse;font-size:15px;margin:10px 0}
+.samenvatting th,.samenvatting td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.samenvatting th{background:var(--surface)}
+.samenvatting blockquote{margin:10px 0;padding:4px 14px;border-left:4px solid var(--line);color:var(--muted)}
+.sporen{display:grid;gap:12px;margin-top:16px}
+.spoor{border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:8px}
+.spoor h3{margin:0;font-size:18px}
+.spoor audio{width:100%}
+footer.band{color:var(--muted);font-size:14px;border-top:1px solid var(--line);margin-top:30px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<header class="band">
+  <div class="wrap">
+    <div class="kop">
+      <h1>KM5 oefenen</h1>
+      <p class="sub">Maandag 7 december · 11:30–13:35 · G1/G2 · verwacht IN 40, GI 20, SO 20, OP 20</p>
+    </div>
+    <nav class="tabs" aria-label="Onderdelen">
+      <button data-tab="toets" aria-selected="true">Oefentoets</button>
+      <button data-tab="kaarten" aria-selected="false">Flashcards</button>
+      <button data-tab="samenvatting" aria-selected="false">Samenvatting</button>
+      <button data-tab="luisteren" aria-selected="false">Luisteren</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section id="v-toets" class="band">
+    <div class="wrap start">
+      <div>
+        <h2>Jouw KM5-tabel</h2>
+        <p class="sub">Goed (gemaakt) per vak en activiteit, zoals in Ans. Je laatste poging per vraag telt. Klik een cel om die vragen te oefenen.</p>
+        <div class="scroll"><table class="km" id="km"></table></div>
+        <p class="sleutel"><span><i class="c-laag"></i>tot 60%</span><span><i class="c-mid"></i>60–75%</span><span><i class="c-hoog"></i>75–99%</span><span><i class="c-top"></i>alles goed</span><span><i class="c-leeg"></i>nog niet geoefend</span></p>
+      </div>
+      <div class="knoppen">
+        <button class="knop primair" id="b-proef">Proef-KM<span>100 vragen: IN 40, GI 20, SO 20, OP 20, door elkaar</span></button>
+        <div class="vakken" id="vakknoppen"></div>
+        <button class="knop" id="b-zwak">Zwakke punten uit KM4<span id="s-zwak">SO Realiseren, OP Ontwerpen, GI Ontwerpen</span></button>
+        <button class="knop" id="b-fout">Foute vragen opnieuw<span id="s-fout">nog geen foute vragen</span></button>
+        <fieldset>
+          <legend>Na elk antwoord</legend>
+          <label><input type="radio" name="modus" id="m-oefen" value="oefen" checked> Direct uitleg zien</label>
+          <label><input type="radio" name="modus" id="m-toets" value="toets"> Toetsmodus: uitslag pas aan het eind</label>
+        </fieldset>
+        <p class="sub" id="s-totaal"></p>
+        <button class="link" id="b-reset">Voortgang wissen</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="quiz" class="band" hidden>
+    <div class="wrap smal">
+      <div class="voortgang"><b id="q-teller"></b><span id="q-label"></span><button class="link" id="q-stop">Stoppen en uitslag zien</button></div>
+      <div class="balk"><i id="q-balk"></i></div>
+      <div class="vraag" id="q-vraag"></div>
+      <div class="opties" id="q-opties"></div>
+      <div class="uitleg" id="q-uitleg" hidden></div>
+      <div class="verder"><button class="knop primair" id="q-volgende" hidden>Volgende</button></div>
+      <p class="sub">Toetsen: 1–4 of A–D kiezen, Enter = volgende.</p>
+    </div>
+  </section>
+
+  <section id="uitslag" class="band" hidden>
+    <div class="wrap">
+      <h2 id="u-kop"></h2>
+      <p class="sub" id="u-sub"></p>
+      <div class="scroll"><table class="km" id="u-tabel"></table></div>
+      <div class="rij" style="margin-top:14px">
+        <button class="knop primair" id="u-fout" style="width:auto">Foute vragen oefenen</button>
+        <button class="knop" id="u-terug" style="width:auto">Terug naar de tabel</button>
+      </div>
+      <h3>Fout beantwoord</h3>
+      <ol class="foutlijst smal" id="u-lijst"></ol>
+    </div>
+  </section>
+
+  <section id="v-kaarten" class="band" hidden>
+    <div class="wrap smal">
+      <div class="chips" id="k-filters"></div>
+      <button class="kaart" id="k-kaart"></button>
+      <div class="rij" style="justify-content:space-between">
+        <button class="knop" id="k-niet" style="width:auto;flex:1">Nog niet</button>
+        <button class="knop primair" id="k-wel" style="width:auto;flex:1">Ken ik</button>
+      </div>
+      <p class="sub" id="k-teller"></p>
+    </div>
+  </section>
+
+  <section id="v-samenvatting" class="band" hidden>
+    <div class="wrap">
+      <div class="chips" id="s-vakken"></div>
+      <article class="samenvatting" id="s-tekst"></article>
+    </div>
+  </section>
+
+  <section id="v-luisteren" class="band" hidden>
+    <div class="wrap smal">
+      <h2>Luisterversie</h2>
+      <p class="sub" id="l-sub"></p>
+      <div class="sporen" id="l-sporen"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="band"><div class="wrap" id="voet"></div></footer>
+
+<script>
+{
+const D = /*__DATA__*/{vragen:[],kaarten:[],samenvattingen:[],audio:[],gemaakt:""};
+const VAKKEN = ["IN","GI","SO","OP"];
+const VAKNAAM = {IN:"Infrastructuur",GI:"Gebruikersinteractie",SO:"Software",OP:"Organisatieprocessen"};
+const ACTS = ["Analyseren","Adviseren","Ontwerpen","Realiseren","Manage & Control"];
+const KORT = {"Analyseren":"Ana","Adviseren":"Adv","Ontwerpen":"Ont","Realiseren":"Rea","Manage & Control":"M&C"};
+const ZWAK = [["SO","Realiseren"],["OP","Ontwerpen"],["GI","Ontwerpen"]];
+const $ = id => document.getElementById(id);
+const opslag = {
+  lees(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  schrijf(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let stats = opslag.lees("km5-stats", {});
+let gekend = opslag.lees("km5-gekend", {});
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+function opmaak(s) {
+  return String(s).split("```").map((d, i) => {
+    if (i % 2) return `<pre><code>${esc(d.replace(/^[a-zA-Z0-9]*\n/, "").replace(/\n$/, ""))}</code></pre>`;
+    return d.trim() ? `<p>${inline(d.trim())}</p>` : "";
+  }).join("");
+}
+function schud(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const trek = (lijst, n) => schud(lijst).slice(0, n);
+const vanVak = vak => D.vragen.filter(v => v.vak === vak);
+const zwakkeVragen = () => D.vragen.filter(v => ZWAK.some(([vak, a]) => v.vak === vak && v.activiteit === a));
+const fouteVragen = () => D.vragen.filter(v => stats[v.id] && stats[v.id].laatst === false);
+
+function kleur(goed, gemaakt) {
+  if (!gemaakt) return "leeg";
+  const p = goed / gemaakt;
+  return p >= 1 ? "top" : p >= .75 ? "hoog" : p > .6 ? "mid" : "laag";
+}
+function tel(vragen, uitkomst) {
+  const t = {};
+  for (const v of vragen) {
+    const k = v.vak + "|" + v.activiteit;
+    t[k] = t[k] || {goed: 0, gemaakt: 0, totaal: 0};
+    t[k].totaal++;
+    const r = uitkomst(v);
+    if (r !== undefined) { t[k].gemaakt++; if (r) t[k].goed++; }
+  }
+  return t;
+}
+function tabel(t, klikbaar) {
+  let h = `<thead><tr><th scope="col">Vak</th>${ACTS.map(a => `<th scope="col"><span class="lang">${esc(a)}</span><span class="kort">${esc(KORT[a])}</span></th>`).join("")}<th scope="col"><span class="lang">Totaal</span><span class="kort">Tot</span></th></tr></thead><tbody>`;
+  for (const vak of VAKKEN) {
+    let sg = 0, sm = 0, st = 0;
+    const cellen = ACTS.map(a => {
+      const c = t[vak + "|" + a];
+      if (!c) return `<td class="geen">–</td>`;
+      sg += c.goed; sm += c.gemaakt; st += c.totaal;
+      const inhoud = c.gemaakt ? `${c.goed}<small>(${c.gemaakt})</small>` : `<small>${c.totaal} vr.</small>`;
+      const uitleg = `${VAKNAAM[vak]}, ${a}: ${c.goed} goed van ${c.gemaakt} gemaakt; ${c.totaal} vragen`;
+      return klikbaar
+        ? `<td class="c-${kleur(c.goed, c.gemaakt)}"><button data-vak="${vak}" data-act="${esc(a)}" title="${esc(uitleg)}" aria-label="${esc(uitleg)}">${inhoud}</button></td>`
+        : `<td class="c-${kleur(c.goed, c.gemaakt)}"><span title="${esc(uitleg)}">${inhoud}</span></td>`;
+    }).join("");
+    if (!st) continue;
+    h += `<tr><th scope="row"><span class="lang">${VAKNAAM[vak]}</span><span class="kort">${vak}</span></th>${cellen}<td class="tot c-${kleur(sg, sm)}"><span>${sm ? `${sg}<small>(${sm})</small>` : `<small>${st} vr.</small>`}</span></td></tr>`;
+  }
+  return h + "</tbody>";
+}
+
+function tekenStart() {
+  $("km").innerHTML = tabel(tel(D.vragen, v => stats[v.id] ? stats[v.id].laatst : undefined), true);
+  $("vakknoppen").innerHTML = VAKKEN.map(vak => `<button class="knop" data-vak="${vak}">${VAKNAAM[vak]}<span>${vanVak(vak).length} vragen</span></button>`).join("");
+  $("s-zwak").textContent = `SO Realiseren, OP Ontwerpen, GI Ontwerpen · ${zwakkeVragen().length} vragen`;
+  const nf = fouteVragen().length;
+  $("b-fout").disabled = !nf;
+  $("s-fout").textContent = nf ? `${nf} vragen die je de laatste keer fout had` : "nog geen foute vragen";
+  const gemaakt = D.vragen.filter(v => stats[v.id]).length;
+  const goed = D.vragen.filter(v => stats[v.id] && stats[v.id].laatst).length;
+  $("s-totaal").textContent = `${gemaakt} van ${D.vragen.length} vragen geoefend, ${goed} laatst goed.`;
+}
+
+let Q = null;
+function start(lijst, titel) {
+  if (!lijst.length) return;
+  const m = document.querySelector("input[name=modus]:checked");
+  Q = {lijst: lijst.map(v => ({v, perm: schud([0, 1, 2, 3])})), i: 0, titel, modus: m ? m.value : "oefen", antw: [], keuze: null, klaar: false, fout: []};
+  toon("quiz");
+  vraag();
+}
+function vraag() {
+  const {v, perm} = Q.lijst[Q.i];
+  $("q-teller").textContent = `Vraag ${Q.i + 1} van ${Q.lijst.length}`;
+  $("q-label").textContent = `${VAKNAAM[v.vak]} · ${v.activiteit} · ${v.onderwerp}`;
+  $("q-balk").style.width = (100 * Q.i / Q.lijst.length) + "%";
+  $("q-vraag").innerHTML = opmaak(v.vraag);
+  $("q-opties").innerHTML = perm.map((o, k) => `<button class="optie" data-k="${k}"><b>${"ABCD"[k]}</b><span>${opmaak(v.opties[o])}</span></button>`).join("");
+  $("q-uitleg").hidden = true;
+  $("q-volgende").hidden = true;
+  Q.keuze = null; Q.klaar = false;
+}
+function registreer(v, goed, gekozen) {
+  Q.antw.push({v, goed, gekozen});
+  const s = stats[v.id] || {goed: 0, fout: 0};
+  s.laatst = goed; if (goed) s.goed++; else s.fout++;
+  stats[v.id] = s;
+  opslag.schrijf("km5-stats", stats);
+}
+function kies(k) {
+  if (!Q || Q.klaar || k < 0 || k > 3) return;
+  const {v, perm} = Q.lijst[Q.i];
+  const knoppen = [...$("q-opties").children];
+  if (Q.modus === "toets") {
+    Q.keuze = k;
+    knoppen.forEach((b, i) => b.classList.toggle("gekozen", i === k));
+    $("q-volgende").hidden = false;
+    return;
+  }
+  Q.klaar = true;
+  const goed = perm[k] === v.juist;
+  registreer(v, goed, perm[k]);
+  knoppen.forEach((b, i) => { b.disabled = true; if (perm[i] === v.juist) b.classList.add("juist"); else if (i === k) b.classList.add("fout"); });
+  const letter = "ABCD"[perm.indexOf(v.juist)];
+  $("q-uitleg").innerHTML = `<p class="oordeel ${goed ? "ok" : "nok"}">${goed ? "Goed." : `Fout. Het juiste antwoord is ${letter}.`}</p>${opmaak(v.uitleg)}<p class="bron">Bron: ${esc(v.bron)}</p>`;
+  $("q-uitleg").hidden = false;
+  $("q-volgende").hidden = false;
+  $("q-volgende").focus({preventScroll: true});
+}
+function volgende() {
+  if (!Q) return;
+  if (Q.modus === "toets") {
+    if (Q.keuze === null) return;
+    const {v, perm} = Q.lijst[Q.i];
+    registreer(v, perm[Q.keuze] === v.juist, perm[Q.keuze]);
+  } else if (!Q.klaar) return;
+  Q.i++;
+  if (Q.i >= Q.lijst.length) return uitslag();
+  vraag();
+  window.scrollTo(0, 0);
+}
+function uitslag() {
+  const n = Q.antw.length, g = Q.antw.filter(a => a.goed).length;
+  $("u-kop").textContent = `${g} van ${n} goed (${n ? Math.round(100 * g / n) : 0}%)`;
+  $("u-sub").textContent = Q.titel + (Q.modus === "toets" ? " · toetsmodus" : "") + (n < Q.lijst.length ? ` · gestopt na ${n} van ${Q.lijst.length}` : "");
+  const m = new Map(Q.antw.map(a => [a.v.id, a.goed]));
+  $("u-tabel").innerHTML = tabel(tel(Q.antw.map(a => a.v), v => m.get(v.id)), false);
+  const fout = Q.antw.filter(a => !a.goed);
+  Q.fout = fout.map(a => a.v);
+  $("u-fout").hidden = !fout.length;
+  $("u-lijst").innerHTML = fout.map(a => `<li><div class="vraag">${opmaak(a.v.vraag)}</div><p><span class="nok">Jij: ${inline(a.v.opties[a.gekozen])}</span><br><span class="ok">Juist: ${inline(a.v.opties[a.v.juist])}</span></p>${opmaak(a.v.uitleg)}<p class="bron">${esc(VAKNAAM[a.v.vak])} · ${esc(a.v.activiteit)} · ${esc(a.v.bron)}</p></li>`).join("") || "<li>Alles goed.</li>";
+  Q.klaar = true; Q.af = true;
+  tekenStart();
+  toon("uitslag");
+}
+
+const SECTIES = ["v-toets", "quiz", "uitslag", "v-kaarten", "v-samenvatting", "v-luisteren"];
+const TAB = {"v-toets": "toets", quiz: "toets", uitslag: "toets", "v-kaarten": "kaarten", "v-samenvatting": "samenvatting", "v-luisteren": "luisteren"};
+function toon(id) {
+  SECTIES.forEach(s => { $(s).hidden = s !== id; });
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === TAB[id])));
+  window.scrollTo(0, 0);
+}
+function naarTab(tab) {
+  if (tab === "toets") toon(Q && !Q.af ? "quiz" : "v-toets");
+  else toon("v-" + tab);
+  try { history.replaceState(null, "", "#" + tab); } catch (e) {}
+}
+
+let K = {filter: "alle", lijst: [], i: 0, om: false};
+function kaartFilters() {
+  const f = [["alle", "Alle"], ...VAKKEN.map(v => [v, v]), ["niet", "Nog niet gekend"]];
+  $("k-filters").innerHTML = f.map(([k, t]) => `<button class="chip" data-f="${k}" aria-pressed="${K.filter === k}">${t}</button>`).join("");
+}
+function kaartStart(f) {
+  K.filter = f;
+  let l = D.kaarten;
+  if (f === "niet") l = l.filter(k => !gekend[k.id]);
+  else if (f !== "alle") l = l.filter(k => k.vak === f);
+  K.lijst = schud(l); K.i = 0; K.om = false;
+  kaartFilters(); tekenKaart();
+}
+function tekenKaart() {
+  const k = K.lijst[K.i];
+  const n = D.kaarten.filter(x => gekend[x.id]).length;
+  $("k-kaart").classList.toggle("om", K.om);
+  if (!k) { $("k-kaart").innerHTML = `<span class="k-tekst">Geen kaarten in deze selectie.</span>`; $("k-teller").textContent = `${n} van ${D.kaarten.length} gekend`; return; }
+  $("k-kaart").innerHTML = `<span class="k-vak">${esc(VAKNAAM[k.vak])} · ${esc(k.onderwerp)}</span><span class="k-tekst">${inline(K.om ? k.achter : k.voor)}</span><span class="k-hint">${K.om ? "tik om terug te draaien" : "tik om om te draaien"}</span>`;
+  $("k-teller").textContent = `Kaart ${K.i + 1} van ${K.lijst.length} · ${n} van ${D.kaarten.length} gekend`;
+}
+function kaartVerder(ken) {
+  const k = K.lijst[K.i];
+  if (!k) return;
+  gekend[k.id] = ken; opslag.schrijf("km5-gekend", gekend);
+  K.i = (K.i + 1) % K.lijst.length; K.om = false; tekenKaart();
+}
+
+function samenvatting(vak) {
+  $("s-vakken").innerHTML = D.samenvattingen.map(s => `<button class="chip" data-vak="${s.vak}" aria-pressed="${s.vak === vak}">${esc(s.titel)}</button>`).join("");
+  const s = D.samenvattingen.find(x => x.vak === vak) || D.samenvattingen[0];
+  $("s-tekst").innerHTML = s ? s.html : "<p>Nog geen samenvatting.</p>";
+}
+
+function luisteren() {
+  const totaal = D.audio.reduce((t, a) => t + (a.seconden || 0), 0);
+  $("l-sub").textContent = D.audio.length ? `${D.audio.length} fragmenten, samen ${Math.round(totaal / 60)} minuten. Stem: Ronnie (Piper). Denkvragen hebben een korte pauze: denk eerst zelf.` : "Nog geen audio gemaakt.";
+  $("l-sporen").innerHTML = D.audio.map(a => `<div class="spoor"><h3>${esc(a.titel)}</h3><p class="sub">${esc(a.duur)}</p><audio controls preload="none" src="${encodeURI(a.bestand)}"></audio><a class="link" href="${encodeURI(a.bestand)}" download>MP3 downloaden</a></div>`).join("");
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.tab) return naarTab(t.dataset.tab);
+  if (t.closest("#km") && t.dataset.vak) return start(schud(D.vragen.filter(v => v.vak === t.dataset.vak && v.activiteit === t.dataset.act)), `${VAKNAAM[t.dataset.vak]} · ${t.dataset.act}`);
+  if (t.closest("#vakknoppen")) return start(schud(vanVak(t.dataset.vak)), VAKNAAM[t.dataset.vak]);
+  if (t.closest("#q-opties")) return kies(+t.dataset.k);
+  if (t.closest("#k-filters")) return kaartStart(t.dataset.f);
+  if (t.closest("#s-vakken")) return samenvatting(t.dataset.vak);
+  switch (t.id) {
+    case "b-proef": return start(schud([...trek(vanVak("IN"), 40), ...trek(vanVak("GI"), 20), ...trek(vanVak("SO"), 20), ...trek(vanVak("OP"), 20)]), "Proef-KM");
+    case "b-zwak": return start(schud(zwakkeVragen()), "Zwakke punten");
+    case "b-fout": return start(schud(fouteVragen()), "Foute vragen opnieuw");
+    case "q-volgende": return volgende();
+    case "q-stop": return Q && Q.antw.length ? uitslag() : (Q = null, toon("v-toets"));
+    case "u-fout": return start(schud(Q.fout), "Foute vragen van deze ronde");
+    case "u-terug": return toon("v-toets");
+    case "k-kaart": K.om = !K.om; return tekenKaart();
+    case "k-wel": return kaartVerder(true);
+    case "k-niet": return kaartVerder(false);
+    case "b-reset":
+      if (t.dataset.zeker) { stats = {}; gekend = {}; opslag.schrijf("km5-stats", stats); opslag.schrijf("km5-gekend", gekend); t.textContent = "Voortgang gewist"; delete t.dataset.zeker; tekenStart(); tekenKaart(); }
+      else { t.dataset.zeker = "1"; t.textContent = "Zeker weten? Klik nog een keer om alles te wissen"; }
+      return;
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!$("quiz").hidden) {
+    const k = "1234".indexOf(e.key) >= 0 ? "1234".indexOf(e.key) : "abcd".indexOf(e.key.toLowerCase());
+    if (k >= 0 && e.key.length === 1) { kies(k); e.preventDefault(); }
+    else if (e.key === "Enter" && !$("q-volgende").hidden) { volgende(); e.preventDefault(); }
+  } else if (!$("v-kaarten").hidden) {
+    if (e.key === " ") { K.om = !K.om; tekenKaart(); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { kaartVerder(true); }
+    else if (e.key === "ArrowLeft") { kaartVerder(false); }
+  }
+});
+
+$("voet").textContent = `Oefenvragen gemaakt uit de readers, sheets en oefeningen op Brightspace (${D.gemaakt}). Het zijn geen echte KM-vragen. ${D.vragen.length} vragen, ${D.kaarten.length} flashcards. Voortgang blijft alleen in deze browser bewaard.`;
+tekenStart();
+kaartStart("alle");
+samenvatting(D.samenvattingen[0] ? D.samenvattingen[0].vak : "IN");
+luisteren();
+const h = (location.hash || "").slice(1);
+if (["kaarten", "samenvatting", "luisteren"].includes(h)) naarTab(h);
+}
+</script>

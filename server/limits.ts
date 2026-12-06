@@ -53,8 +53,6 @@ export const limits = {
   ai: rateLimit({ name: "ai", rules: [{ limit: 40, windowMs: 10 * MINUTE }], adminFactor: 2 }),
   /** Writes that award XP or save progress, per user. */
   writes: rateLimit({ name: "writes", rules: [{ limit: 120, windowMs: MINUTE }] }),
-  /** New reader sessions (GET /api/readers/:id/session), per user: each one can be a fresh set of questions. */
-  sessions: rateLimit({ name: "reader-sessions", rules: [{ limit: 30, windowMs: HOUR }] }),
 
   /** Feedback and issue reports (POST /api/feedback), per user. Called inline by the route, after validation. */
   feedback: rateLimit({
@@ -64,6 +62,14 @@ export const limits = {
       { limit: 20, windowMs: DAY },
     ],
   }),
+
+  // DPD import (routes/km.ts runs these inline, after validation and the kill switch).
+  /** DPD login-link requests per user. */
+  dpdRequest: rateLimit({ name: "dpd-request", rules: [{ limit: 3, windowMs: HOUR }] }),
+  /** DPD login-link requests per target address (keyed by its hash), across users. */
+  dpdRequestEmail: rateLimit({ name: "dpd-request-email", rules: [{ limit: 3, windowMs: HOUR }] }),
+  /** DPD score imports per user. */
+  dpdImport: rateLimit({ name: "dpd-import", rules: [{ limit: 10, windowMs: HOUR }] }),
 
   /** Admin calls that hit an AI provider (key checks, model lists, test prompts, voice samples). */
   adminAi: rateLimit({ name: "admin-ai", rules: [{ limit: 30, windowMs: 10 * MINUTE }] }),

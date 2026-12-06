@@ -9,6 +9,8 @@ import { env } from "../env";
 import { getModel } from "./providers";
 import { mergeLetterParts, questionCounts, readerReferenceRule, readerWording, selfContainedRule, studyMaterialBlock } from "./content-rules";
 import { deleteAudioFiles, markAudioStale } from "./audio";
+import { ACTIVITIES } from "../../shared/km";
+import { ACTIVITY_DEFINITIONS } from "./tag-questions";
 
 // ---------- helpers ----------
 
@@ -130,6 +132,8 @@ const studySchema = (c: ReturnType<typeof questionCounts>) =>
       .describe(`${c.flashcards[0]}-${c.flashcards[1]} flashcards over de hele paragraaf: vraag of begrip op de voorkant, kort en precies antwoord op de achterkant`),
   });
 
+const activityField = z.enum(ACTIVITIES).describe(`HBO-i beroepsactiviteit waar de vraag het best bij past: ${ACTIVITY_DEFINITIONS}`);
+
 const quizSchema = (c: ReturnType<typeof questionCounts>) =>
   z.object({
     multipleChoice: z
@@ -140,11 +144,12 @@ const quizSchema = (c: ReturnType<typeof questionCounts>) =>
           correctIndex: z.number().int().describe("0-based index van het juiste antwoord"),
           explanation: z.string(),
           difficulty: z.number().int().describe("1 = makkelijk, 2 = gemiddeld, 3 = moeilijk"),
+          activity: activityField,
         }),
       )
       .describe(`${c.mc} meerkeuzevragen, verspreid over de hele paragraaf; mix van kennis, begrip en toepassing`),
     trueFalse: z
-      .array(z.object({ statement: z.string(), isTrue: z.boolean(), explanation: z.string(), difficulty: z.number().int() }))
+      .array(z.object({ statement: z.string(), isTrue: z.boolean(), explanation: z.string(), difficulty: z.number().int(), activity: activityField }))
       .describe(`${c.tf} stellingen, ongeveer de helft onwaar`),
     fillInBlank: z
       .array(
@@ -153,6 +158,7 @@ const quizSchema = (c: ReturnType<typeof questionCounts>) =>
           acceptedAnswers: z.array(z.string()).describe("Geaccepteerde antwoorden (synoniemen/spellingen)"),
           explanation: z.string(),
           difficulty: z.number().int(),
+          activity: activityField,
         }),
       )
       .describe(`${c.fill} invulvragen voor kernbegrippen`),
@@ -163,6 +169,7 @@ const quizSchema = (c: ReturnType<typeof questionCounts>) =>
           stepsInOrder: z.array(z.string()).describe("3-6 stappen in de juiste volgorde"),
           explanation: z.string(),
           difficulty: z.number().int(),
+          activity: activityField,
         }),
       )
       .describe(`${c.ordering[0]}-${c.ordering[1]} volgordevragen; alleen als de stof een proces, cyclus of stappenplan bevat`),
@@ -173,6 +180,7 @@ const quizSchema = (c: ReturnType<typeof questionCounts>) =>
           modelAnswer: z.string(),
           rubric: z.array(z.string()).describe("3-5 punten die een goed antwoord moet bevatten"),
           difficulty: z.number().int(),
+          activity: activityField,
         }),
       )
       .describe(`${c.open} open vragen`),
@@ -185,7 +193,8 @@ function contentPrompt(language: string, focus: "study" | "quiz") {
 - Schrijf alles in de taal van de reader (taalcode: ${language}).
 ${readerReferenceRule(language)}
 ${selfContainedRule(language)}${focus === "quiz" ? `
-- Je krijgt ook het studiemateriaal dat studenten zien. Toets alleen wat daarin staat: elke vraag moet met alleen dat materiaal te beantwoorden zijn. Gebruik de reader-tekst om de vragen inhoudelijk juist en precies te maken.` : `
+- Je krijgt ook het studiemateriaal dat studenten zien. Toets alleen wat daarin staat: elke vraag moet met alleen dat materiaal te beantwoorden zijn.
+- Geef elke vraag de HBO-i activiteit die het best past (${ACTIVITY_DEFINITIONS}). Gebruik de reader-tekst om de vragen inhoudelijk juist en precies te maken.` : `
 - Alles wat flashcards en leerpunten vragen, moet ook in de samenvatting of de begrippen staan.`}
 - Vragen moeten begrip toetsen, niet alleen herkenning. Varieer moeilijkheid.
 - Meerkeuze-afleiders moeten plausibel zijn (veelgemaakte misvattingen), niet absurd.
@@ -240,6 +249,7 @@ export async function generateLessonContent(lessonId: string) {
           type: "mc" as const,
           prompt: q.prompt,
           difficulty: d(q.difficulty),
+          activity: q.activity,
           data: { type: "mc" as const, options: q.options, answer: q.correctIndex, explanation: q.explanation },
         })),
       ...output.trueFalse.map((q) => ({
@@ -248,6 +258,7 @@ export async function generateLessonContent(lessonId: string) {
         type: "tf" as const,
         prompt: q.statement,
         difficulty: d(q.difficulty),
+          activity: q.activity,
         data: { type: "tf" as const, answer: q.isTrue, explanation: q.explanation },
       })),
       ...output.fillInBlank
@@ -258,6 +269,7 @@ export async function generateLessonContent(lessonId: string) {
           type: "fill" as const,
           prompt: q.sentence,
           difficulty: d(q.difficulty),
+          activity: q.activity,
           data: { type: "fill" as const, answers: q.acceptedAnswers, explanation: q.explanation },
         })),
       ...output.ordering
@@ -268,6 +280,7 @@ export async function generateLessonContent(lessonId: string) {
           type: "order" as const,
           prompt: q.prompt,
           difficulty: d(q.difficulty),
+          activity: q.activity,
           data: { type: "order" as const, items: q.stepsInOrder, explanation: q.explanation },
         })),
       ...output.openQuestions.map((q) => ({
@@ -276,6 +289,7 @@ export async function generateLessonContent(lessonId: string) {
         type: "open" as const,
         prompt: q.prompt,
         difficulty: d(q.difficulty),
+          activity: q.activity,
         data: { type: "open" as const, modelAnswer: q.modelAnswer, rubric: q.rubric },
       })),
     ];
@@ -345,11 +359,8 @@ export async function recoverInterruptedJobs() {
     .update(schema.reader)
     .set({ status: "error", error: interrupted })
     .where(inArray(schema.reader.status, ["extracting", "structuring"]));
+  await db.update(schema.readerSummary).set({ status: "error", error: interrupted }).where(eq(schema.readerSummary.status, "generating"));
   await db.update(schema.reader).set({ status: "ready", error: interrupted }).where(eq(schema.reader.status, "generating"));
-  await db
-    .update(schema.conceptMap)
-    .set({ status: "error", error: interrupted, updatedAt: new Date() })
-    .where(inArray(schema.conceptMap.status, ["pending", "generating"]));
 }
 
 /** Re-run extract + structure from the stored PDF. Refuses if lessons exist (proposeStructure deletes them). */

@@ -10,10 +10,9 @@ export const PAGE_LOADERS = {
   leaderboard: () => import("@/pages/leaderboard"),
   profile: () => import("@/pages/profile"),
   battle: () => import("@/pages/battle"),
-  world: () => import("@/components/world/world-map"),
-  readerLearn: () => import("@/pages/reader-learn"),
-  readerEpisode: () => import("@/pages/reader-episode"),
-  readerSession: () => import("@/pages/reader-session"),
+  km: () => import("@/pages/km"),
+  kmPractice: () => import("@/pages/km-practice"),
+  kmEpisode: () => import("@/pages/km-episode"),
 } satisfies Record<string, () => Promise<unknown>>;
 
 /** Skip the background downloads when the user asked to save data. */

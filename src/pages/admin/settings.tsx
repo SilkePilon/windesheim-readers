@@ -24,6 +24,7 @@ import { PageSpinner } from "@/components/page";
 import { Notice } from "@/components/notice";
 import { Pill } from "@/components/admin/status-pill";
 import { SaveBar } from "@/components/admin/save-bar";
+import { KmSettings } from "@/components/admin/km-settings";
 import { ModelCombobox, keyFingerprint, useModels } from "@/components/admin/model-combobox";
 import { VoiceCard, sameVoice, type VoiceError } from "@/components/admin/voice-card";
 import { api, ApiError } from "@/lib/api";
@@ -494,6 +495,8 @@ export default function AdminSettingsPage() {
         </Card>
         </div>
       </div>
+
+      <KmSettings />
 
       {/* Room for the save bar so it never covers the last card. */}
       {dirty && <div aria-hidden className="h-24" />}

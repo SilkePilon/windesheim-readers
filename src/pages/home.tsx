@@ -1,32 +1,35 @@
-import { lazy, Suspense, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useState } from "react";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { BookOpen, ChevronRight, Flame, Upload } from "lucide-react";
+import { BookOpen, ChevronRight, Upload } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { PageSpinner } from "@/components/page";
-import { Chip } from "@/components/game/chip";
 import { QuestCard } from "@/components/game/quest-card";
 import { InstallNudge } from "@/components/install-drawer";
-import { WORLD_WIDTH, worldHeight } from "@/lib/world/compose";
-import { useLeaderboard, useMe, useReaderLearn, useReaders } from "@/lib/queries";
-import { ReaderHomeCard, ReaderHomeCardSkeleton } from "@/components/reader-learn/home-card";
-import type { LeaderboardEntry, Me, ReaderWithLessons } from "@/lib/types";
-import { DAILY_XP_GOAL } from "@shared/game";
+import { ContinueCard } from "@/components/home/continue-card";
+import { LessonList } from "@/components/home/lesson-list";
+import { ReaderSwitcher } from "@/components/home/reader-switcher";
+import { StatsCard } from "@/components/home/stats-card";
+import { useKm, useLeaderboard, useMe, useReaders } from "@/lib/queries";
+import { KmHomeCard } from "@/components/km/km-home-card";
+import type { LeaderboardEntry } from "@/lib/types";
 import { pathNodes } from "@shared/path";
 import { storageGet, storageSet } from "@/lib/storage";
 import { cn } from "@/lib/utils";
-import { PAGE_LOADERS } from "@/lib/warm-up";
-
-const loadWorldMap = PAGE_LOADERS.world;
-const WorldMap = lazy(loadWorldMap);
 
 const READER_KEY = "wr.home.reader";
 
+/**
+ * Home: the selected reader's next lesson, the active KM and every lesson by
+ * week, with stats, quests and the week board beside it on desktop (below on phones).
+ */
 export default function HomePage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { data: me } = useMe();
   const { data: readers, isLoading } = useReaders();
+  // Without a KM the card renders nothing, so the continue card takes the whole row.
+  const km = useKm();
+  const showKm = km.isPending || !!km.data?.km;
   const [picked, setPicked] = useState(() => storageGet(READER_KEY));
   if (!me || isLoading) return <PageSpinner />;
 
@@ -37,136 +40,62 @@ export default function HomePage() {
     storageSet(READER_KEY, id);
     setPicked(id);
   };
+  const groups = reader ? pathNodes(reader.lessons, reader.lastStudiedLessonId) : [];
+  const current = groups.flatMap((g) => g.nodes).find((n) => n.state === "current");
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-4 md:px-8 md:py-8 lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-10">
-      <aside className="flex flex-col gap-4 lg:sticky lg:top-8 lg:col-start-2 lg:row-start-1">
-        <HeaderChips me={me} />
-        <DailyGoal todayXp={me.stats.todayXp} />
-        <QuestCard quests={me.quests} />
-        <WeekBoard className="hidden lg:flex" />
-      </aside>
+    <div className="mx-auto w-full max-w-7xl px-4 pt-5 pb-4 md:px-8 md:py-8">
+      {reader && withLessons.length > 1 ? (
+        // Several readers: the cards are the header, so switching is the first thing you see.
+        <header className="mb-6 flex min-w-0 flex-col gap-4 md:mb-8">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight md:text-3xl">
+            {t("home.hello", { name: me.user.displayName })}
+          </h1>
+          <ReaderSwitcher readers={withLessons} value={reader.id} onChange={pick} />
+        </header>
+      ) : (
+        <header className="mb-5 flex min-w-0 flex-col gap-0.5 md:mb-7">
+          <p className="text-sm font-bold text-muted-foreground">{t("home.hello", { name: me.user.displayName })}</p>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight text-balance md:text-3xl">
+            {reader?.title ?? t("app.name")}
+          </h1>
+          {reader?.course && <p className="text-sm font-semibold text-muted-foreground">{reader.course}</p>}
+        </header>
+      )}
 
-      <div className="mt-6 min-w-0 lg:col-start-1 lg:row-start-1 lg:mt-0">
-        {!reader ? (
-          <Card className="items-center gap-3 px-6 py-8 text-center">
-            <div className="grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
-              {me.user.role === "admin" ? <Upload className="size-7" /> : <BookOpen className="size-7" />}
-            </div>
-            <h2 className="font-heading text-lg font-semibold text-balance">{t("home.noReaders")}</h2>
-            {me.user.role === "admin" && (
-              <Link to="/admin" className="text-sm font-bold text-primary underline-offset-4 hover:underline">
-                {t("home.noReadersAdmin")}
-              </Link>
-            )}
-          </Card>
-        ) : (
-          <>
-            {withLessons.length > 1 ? (
-              <ReaderSwitcher readers={withLessons} value={reader.id} onChange={pick} />
-            ) : (
-              <h1 className="hidden font-heading text-2xl font-semibold tracking-tight lg:block">{reader.title}</h1>
-            )}
-            <ReaderLearnCard readerId={reader.id} />
-            <Suspense fallback={<WorldMapSkeleton lessons={reader.lessons.length} />}>
-              <WorldMap
-                seed={reader.id}
-                groups={pathNodes(reader.lessons, reader.lastStudiedLessonId)}
-                onOpen={(id) => navigate(`/lesson/${id}`)}
-              />
-            </Suspense>
-          </>
-        )}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:gap-y-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <StatsCard stats={me.stats} className="lg:col-start-2 lg:row-start-1" />
+
+        <div className="flex min-w-0 flex-col gap-8 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+          {!reader ? (
+            <Card className="items-center gap-3 px-6 py-10 text-center">
+              <div className="grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
+                {me.user.role === "admin" ? <Upload className="size-7" /> : <BookOpen className="size-7" />}
+              </div>
+              <h2 className="font-heading text-lg font-semibold text-balance">{t("home.noReaders")}</h2>
+              {me.user.role === "admin" && (
+                <Link to="/admin" className="text-sm font-bold text-primary underline-offset-4 hover:underline">
+                  {t("home.noReadersAdmin")}
+                </Link>
+              )}
+            </Card>
+          ) : (
+            <>
+              <div className={cn("grid gap-4 md:gap-5", showKm && "md:grid-cols-2")}>
+                <ContinueCard node={current} />
+                {showKm && <KmHomeCard className="h-full" />}
+              </div>
+              <LessonList groups={groups} />
+            </>
+          )}
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-start-2">
+          <QuestCard quests={me.quests} />
+          <WeekBoard />
+        </aside>
       </div>
       <InstallNudge />
-    </div>
-  );
-}
-
-/** "De hele reader leren" for the selected reader: a same-size skeleton while loading, nothing on an error. */
-function ReaderLearnCard({ readerId }: { readerId: string }) {
-  const { data, isPending } = useReaderLearn(readerId);
-  if (!data && !isPending) return null;
-  return <div className="mt-2 mb-1">{data ? <ReaderHomeCard data={data} /> : <ReaderHomeCardSkeleton />}</div>;
-}
-
-function HeaderChips({ me }: { me: Me }) {
-  const { t } = useTranslation();
-  const s = me.stats;
-  return (
-    <div className="vt-chips flex items-center gap-2">
-      <Chip tone="streak" aria-label={t("home.streakChip", { count: s.streak })}>
-        <Flame className={cn(s.activeToday && "fill-current")} aria-hidden />
-        {s.streak}
-      </Chip>
-      <Chip tone="level">{t("home.levelChip", { n: s.level })}</Chip>
-      <Chip tone="xp" className="ml-auto" aria-label={t("home.totalXp", { n: s.xp })}>
-        {t("common.xp", { n: s.xp })}
-      </Chip>
-    </div>
-  );
-}
-
-function DailyGoal({ todayXp }: { todayXp: number }) {
-  const { t } = useTranslation();
-  const pct = Math.min(1, todayXp / DAILY_XP_GOAL);
-  return (
-    <Card className="gap-2 px-4 py-3.5">
-      <div className="flex items-baseline justify-between gap-3 text-sm font-bold">
-        <h2 className="font-heading text-base font-semibold">{t("home.dailyGoal")}</h2>
-        <span className="tabular-nums">
-          {pct >= 1 ? t("home.dailyGoalDone") : `${Math.min(todayXp, DAILY_XP_GOAL)} / ${DAILY_XP_GOAL} XP`}
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label={t("home.dailyGoal")}
-        aria-valuemin={0}
-        aria-valuemax={DAILY_XP_GOAL}
-        aria-valuenow={Math.min(todayXp, DAILY_XP_GOAL)}
-        className="h-3.5 overflow-hidden rounded-[9px] bg-track"
-      >
-        <div
-          className="h-full rounded-[9px] bg-success shadow-[inset_0_-4px_0_var(--success-shade)]"
-          style={{ width: `${pct * 100}%` }}
-        />
-      </div>
-    </Card>
-  );
-}
-
-function ReaderSwitcher({
-  readers,
-  value,
-  onChange,
-}: {
-  readers: ReaderWithLessons[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div role="radiogroup" aria-label={t("home.readers")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pt-1 pb-2 md:mx-0 md:px-0">
-      {readers.map((r) => {
-        const on = r.id === value;
-        return (
-          <button
-            key={r.id}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onChange(r.id)}
-            className={cn(
-              "max-w-[16rem] shrink-0 truncate rounded-[14px] px-3.5 py-2 font-heading text-sm font-semibold transition-[translate,box-shadow] duration-100 active:translate-y-[3px] active:shadow-none motion-reduce:transition-none motion-reduce:active:translate-y-0",
-              on
-                ? "bg-primary text-primary-foreground shadow-[0_3px_0_var(--primary-shade)]"
-                : "bg-card text-foreground shadow-[0_3px_0_var(--chunky)]",
-            )}
-          >
-            {r.title}
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -196,7 +125,11 @@ function WeekBoard({ className }: { className?: string }) {
       ))}
       {meRow && (
         <>
-          {(meRow.rank === 0 || meRow.rank > 4) && top.length > 0 && <div className="text-center text-xs leading-none text-muted-foreground" aria-hidden>⋮</div>}
+          {(meRow.rank === 0 || meRow.rank > 4) && top.length > 0 && (
+            <div className="text-center text-xs leading-none text-muted-foreground" aria-hidden>
+              ⋮
+            </div>
+          )}
           <BoardRow e={meRow} />
         </>
       )}
@@ -216,18 +149,6 @@ function BoardRow({ e }: { e: LeaderboardEntry }) {
       <span className="w-6 font-heading text-muted-foreground tabular-nums">{e.rank ? `${e.rank}.` : "–"}</span>
       <span className="min-w-0 flex-1 leading-tight break-words hyphens-auto">{e.me ? t("home.you") : e.name}</span>
       <span className="font-heading tabular-nums">{e.xp}</span>
-    </div>
-  );
-}
-
-/** Stand-in while the world chunk loads: the same box (the world's height depends only on the lesson count). */
-function WorldMapSkeleton({ lessons }: { lessons: number }) {
-  return (
-    <div className="-mx-4 mt-2 md:mx-0" aria-hidden>
-      <div
-        className="mx-auto w-full max-w-[520px] animate-pulse rounded-t-[28px] bg-muted md:rounded-[28px]"
-        style={{ aspectRatio: `${WORLD_WIDTH} / ${worldHeight(lessons)}` }}
-      />
     </div>
   );
 }

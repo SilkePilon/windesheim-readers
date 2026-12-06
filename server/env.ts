@@ -45,6 +45,8 @@ export const env = {
   githubRepo: githubRepo(process.env.GITHUB_REPO),
   /** Turns every rate limit off. Honoured only outside production (the e2e suite uses it). */
   rateLimitDisabled: !isProd && process.env.RATE_LIMIT_DISABLED === "1",
+  /** Replaces DPD with an offline fake (server/lib/dpd/dev-fake.ts). Honoured only outside production. */
+  dpdFake: !isProd && process.env.DPD_FAKE === "1",
   /**
    * gzip API and app-shell responses in this process (on unless `false`/`0`). Turn it off when
    * a proxy in front (e.g. Cloudflare) compresses already. Built assets are pre-compressed.

@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { useMe, useSavedLocale } from "@/lib/queries";
 import { AppLayout } from "@/components/app-layout";
 import { PageSpinner } from "@/components/page";
@@ -15,9 +15,9 @@ const ReviewPage = lazy(PAGE_LOADERS.review);
 const LeaderboardPage = lazy(PAGE_LOADERS.leaderboard);
 const ProfilePage = lazy(PAGE_LOADERS.profile);
 const BattlePage = lazy(PAGE_LOADERS.battle);
-const ReaderLearnPage = lazy(PAGE_LOADERS.readerLearn);
-const ReaderEpisodePage = lazy(PAGE_LOADERS.readerEpisode);
-const ReaderSessionPage = lazy(PAGE_LOADERS.readerSession);
+const KmPage = lazy(PAGE_LOADERS.km);
+const KmPracticePage = lazy(PAGE_LOADERS.kmPractice);
+const KmEpisodePage = lazy(PAGE_LOADERS.kmEpisode);
 const AboutPage = lazy(() => import("@/pages/about"));
 const AdminReadersPage = lazy(() => import("@/pages/admin/readers"));
 const AdminReaderPage = lazy(() => import("@/pages/admin/reader"));
@@ -35,6 +35,12 @@ function RequireAuth({ children, admin }: { children: ReactNode; admin?: boolean
   if (!me) return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   if (admin && me.user.role !== "admin") return <Navigate to="/" replace />;
   return <>{children}</>;
+}
+
+/** Old `/reader/:id/episode/:week` links (bookmarks, notifications) land on the KM player. */
+function EpisodeRedirect() {
+  const { id = "", week = "" } = useParams();
+  return <Navigate to={`/km/luisteren/${id}/${week}`} replace />;
 }
 
 export function App() {
@@ -79,7 +85,7 @@ export function App() {
           <Route path="lesson/:id/cards" element={<LessonStudyPage mode="cards" />} />
           <Route path="lesson/:id/quiz" element={<LessonStudyPage mode="quiz" />} />
           <Route path="review" element={<ReviewPage />} />
-          <Route path="reader/:id/session" element={<ReaderSessionPage />} />
+          <Route path="km/oefenen" element={<KmPracticePage />} />
           {/* Battle picks its shell itself: AppLayout to join or host, StudyShell once in a room. */}
           <Route path="battle" element={<BattlePage />} />
           <Route path="battle/:code" element={<BattlePage />} />
@@ -93,9 +99,13 @@ export function App() {
         >
           <Route index element={<HomePage />} />
           <Route path="learn" element={<Navigate to="/" replace />} />
+          <Route path="km" element={<KmPage />} />
           <Route path="lesson/:id" element={<LessonPage />} />
-          <Route path="reader/:id" element={<ReaderLearnPage />} />
-          <Route path="reader/:id/episode/:week" element={<ReaderEpisodePage />} />
+          <Route path="km/luisteren/:readerId/:week" element={<KmEpisodePage />} />
+          {/* The old "learn the whole reader" pages: the KM replaced them. */}
+          <Route path="reader/:id" element={<Navigate to="/km" replace />} />
+          <Route path="reader/:id/session" element={<Navigate to="/km" replace />} />
+          <Route path="reader/:id/episode/:week" element={<EpisodeRedirect />} />
           <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route

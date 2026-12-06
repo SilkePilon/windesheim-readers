@@ -22,18 +22,16 @@ const SHOW_REMAINING_AT = 5;
 
 /**
  * One open question: answer box, AI grading, result and model answer. `n` shows a numbered
- * badge (the lesson tab); `sessionId` ties the grade to a reader session.
+ * badge (the lesson tab).
  */
 export function OpenQuestion({
   question: q,
   n,
-  sessionId,
   onGraded,
   onError,
 }: {
   question: PublicQuestion;
   n?: number;
-  sessionId?: string;
   onGraded?: (g: GradeResult) => void;
   /** Called with the API error code when grading fails (e.g. `NO_SESSION` for an expired session). */
   onError?: (code: string) => void;
@@ -52,7 +50,7 @@ export function OpenQuestion({
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post<GradeResult>(`/questions/${q.id}/grade`, { answer: answer.trim(), ...(sessionId ? { sessionId } : {}) });
+      const res = await api.post<GradeResult>(`/questions/${q.id}/grade`, { answer: answer.trim() });
       setGrade(res);
       countUse();
       celebrate(res, { quietXp: true });

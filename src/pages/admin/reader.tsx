@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -56,6 +56,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { PageSpinner } from "@/components/page";
 import { AudioPill, LessonPill, StatusPill, audioBusy, canRetry } from "@/components/admin/status-pill";
 import { SaveBar } from "@/components/admin/save-bar";
+import { TagQuestionsCard } from "@/components/admin/tag-questions-card";
 import { useRetryReader } from "@/components/admin/use-retry-reader";
 import { api, ApiError } from "@/lib/api";
 import { errorText } from "@/lib/error-text";
@@ -63,14 +64,15 @@ import type { AdminLessonRow, AdminReader } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LIMITS } from "@shared/limits";
 
-// The "Leren" tab (exam date, episodes, concept map) is its own chunk.
-const ReaderLearnTab = lazy(() => import("@/components/admin/reader-learn-tab"));
+// The "Audio" tab (weekly episodes) is its own chunk.
+const EpisodesCard = lazy(() => import("@/components/admin/episodes-card").then((m) => ({ default: m.EpisodesCard })));
+const ExamSummaryCard = lazy(() => import("@/components/admin/exam-summary-card").then((m) => ({ default: m.ExamSummaryCard })));
 /** Tab triggers, as the lesson editor's. */
 const TAB =
   "h-auto rounded-[9px] px-3 py-1.5 text-[13px] font-bold text-muted-foreground data-active:bg-card data-active:text-foreground data-active:shadow-none data-active:ring-1 data-active:ring-border dark:data-active:border-transparent dark:data-active:bg-card";
 
 // The detail endpoint has no counts; they are derived from `lessons`.
-type Detail = Omit<AdminReader, "lessonCount" | "readyCount" | "failedCount"> & { lessons: AdminLessonRow[]; examDate: number | null };
+type Detail = Omit<AdminReader, "lessonCount" | "readyCount" | "failedCount"> & { lessons: AdminLessonRow[] };
 type Row = { id?: string; key: string; code: string; title: string; week: number; startPage: number; endPage: number };
 
 const BUSY = ["extracting", "structuring", "generating"];
@@ -365,43 +367,35 @@ export default function AdminReaderPage() {
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const [queueingAudio, setQueueingAudio] = useState(false);
-  // `?tab=leren` keeps the tab over reloads. The Leren tab stays mounted (hidden) once
-  // opened, so unsaved concept-map edits survive switching back to Structuur.
+  // `?tab=audio` keeps the tab over reloads (an old `?tab=leren` opens it too).
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "leren" ? "leren" : "structuur";
-  const [learnOpened, setLearnOpened] = useState(tab === "leren");
-  useEffect(() => {
-    if (tab === "leren") setLearnOpened(true);
-  }, [tab]);
+  const tab = params.get("tab") === "audio" || params.get("tab") === "leren" ? "audio" : "structuur";
   const onTab = (v: string) =>
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
-        if (v === "leren") next.set("tab", "leren");
+        if (v === "audio") next.set("tab", "audio");
         else next.delete("tab");
         return next;
       },
       { replace: true },
     );
-  const [learnDirty, setLearnDirtyState] = useState(false);
-  const setLearnDirty = useCallback((d: boolean) => setLearnDirtyState(d), []);
-  const anyDirty = dirty || learnDirty;
 
   // Sync from server unless the admin is editing.
   useEffect(() => {
     if (data && !dirty) setRows(toRows(data.lessons));
   }, [data, dirty]);
 
-  // Unsaved structure (or concept-map) edits: guard in-app navigation (tabs, back arrow, dock, browser
+  // Unsaved structure edits: guard in-app navigation (tabs, back arrow, dock, browser
   // Back) with a dialog, and reload/close with the browser's own prompt.
   // Set once the admin chose to leave (discard, or the reader was deleted). The page can
   // stay mounted briefly during the route transition, so both guards check it.
   const leaving = useRef(false);
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => anyDirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
   );
   useEffect(() => {
-    if (!anyDirty) return;
+    if (!dirty) return;
     const onUnload = (e: BeforeUnloadEvent) => {
       if (leaving.current) return;
       e.preventDefault();
@@ -409,7 +403,7 @@ export default function AdminReaderPage() {
     };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
-  }, [anyDirty]);
+  }, [dirty]);
 
   const lessonById = useMemo(() => new Map(data?.lessons.map((l) => [l.id, l]) ?? []), [data]);
   const sensors = useSensors(
@@ -653,8 +647,8 @@ export default function AdminReaderPage() {
           <TabsTrigger value="structuur" className={TAB}>
             {t("admin.tabs.structure")}
           </TabsTrigger>
-          <TabsTrigger value="leren" className={TAB}>
-            {t("admin.tabs.learn")}
+          <TabsTrigger value="audio" className={TAB}>
+            {t("admin.tabs.audio")}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="structuur">
@@ -717,21 +711,16 @@ export default function AdminReaderPage() {
             </div>
           </Card>
 
+          <TagQuestionsCard readerId={id} />
         </TabsContent>
-        {learnOpened && (
-          <TabsContent value="leren" forceMount className="data-[state=inactive]:hidden">
-            <Suspense fallback={<PageSpinner />}>
-              <ReaderLearnTab
-                readerId={id}
-                examDate={data.examDate ?? null}
-                lessons={data.lessons}
-                active={tab === "leren"}
-                onExamDateSaved={refetch}
-                onDirtyChange={setLearnDirty}
-              />
-            </Suspense>
-          </TabsContent>
-        )}
+        <TabsContent value="audio">
+          <Suspense fallback={<PageSpinner />}>
+            <div className="flex flex-col gap-4">
+              <EpisodesCard readerId={id} active={tab === "audio"} />
+              <ExamSummaryCard readerId={id} />
+            </div>
+          </Suspense>
+        </TabsContent>
       </Tabs>
 
       {/* Room for the save bar so it never covers the last row. */}
@@ -742,7 +731,7 @@ export default function AdminReaderPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("admin.leaveTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t(dirty ? "admin.leaveText" : "admin.learn.map.leaveText")}</AlertDialogDescription>
+            <AlertDialogDescription>{t("admin.leaveText")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => blocker.reset?.()}>{t("admin.leaveStay")}</AlertDialogCancel>

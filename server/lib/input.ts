@@ -8,8 +8,8 @@ import { COUNT_MAX, COUNT_MIN, DEFAULT_BATTLE_SETTINGS, DIFFICULTIES, POINTS_MOD
 import { PROVIDERS, VOICE_PROVIDERS } from "../ai/providers";
 import { AI_DAILY_LIMIT_MAX } from "./ai-quota";
 import type { QuestionData } from "../db/schema";
+import { ACTIVITIES } from "../../shared/km";
 import { CONTROL } from "../../shared/control";
-import { CONCEPT_LIMITS } from "../../shared/concept-map";
 import { FEEDBACK_STATUSES, FEEDBACK_TYPES, GITHUB_URL } from "../../shared/feedback";
 
 /** Trimmed text of at most `max` characters (and at least `min`, default 1: blank is refused). */
@@ -72,15 +72,36 @@ export function answerFor(type: QuestionData["type"]) {
 }
 
 export const quizCheck = z.object({ sessionId: id, answer: anyAnswer }).strict();
+export const kmPractice = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("proef") }).strict(),
+  z.object({ kind: z.literal("cell"), readerId: id, activity: z.enum(ACTIVITIES) }).strict(),
+  z.object({ kind: z.literal("reader"), readerId: id }).strict(),
+  z.object({ kind: z.literal("weak") }).strict(),
+  z.object({ kind: z.literal("wrong") }).strict(),
+  z.object({ kind: z.literal("ids"), ids: z.array(id).min(1).max(LIMITS.kmIds.max) }).strict(),
+]);
+/** POST /km/dpd/request: a DPD (staff-style) Windesheim address, trimmed and lowercased. */
+export const dpdRequest = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(LIMITS.email.max)
+      .pipe(z.email())
+      .refine((e) => e.endsWith("@windesheim.nl"), "Must be a @windesheim.nl address"),
+  })
+  .strict();
+/** POST /km/dpd/import: what the student pasted (checked by normalizeDpdLink). */
+export const dpdImport = z.object({ link: z.string().max(4000) }).strict();
 export const quizSubmit = z.object({ sessionId: id }).strict();
-export const sessionSubmit = z.object({ sessionId: id }).strict();
 export const review = z.object({ flashcardId: id, rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) }).strict();
 export const audioProgress = z
   .object({ positionMs: z.number().int().min(0).max(6 * 3600_000), heardMs: z.number().int().min(0).max(6 * 3600_000).optional() })
   .strict();
 
 // ----- AI-graded answers -----
-export const openAnswer = z.object({ answer: text(LIMITS.openAnswer.max, LIMITS.openAnswer.min), sessionId: id.optional() }).strict();
+export const openAnswer = z.object({ answer: text(LIMITS.openAnswer.max, LIMITS.openAnswer.min) }).strict();
 export const explain = z
   .object({ concept: text(LIMITS.concept.max, LIMITS.concept.min), explanation: text(LIMITS.explain.max, LIMITS.explain.min) })
   .strict();
@@ -175,7 +196,6 @@ export const patchReader = z
       .optional()
       .transform((v) => (v === "" ? null : v)),
     published: z.boolean().optional(),
-    examDate: z.number().int().positive().nullable().optional(),
   })
   .strict();
 
@@ -210,25 +230,6 @@ export const patchLesson = z
     title: line(LIMITS.lessonTitle.max, LIMITS.lessonTitle.min).optional(),
   })
   .strict();
-const conceptMapData = z
-  .object({
-    concepts: z
-      .array(
-        z
-          .object({
-            id,
-            label: line(CONCEPT_LIMITS.label),
-            description: text(CONCEPT_LIMITS.description, 0),
-            lessonId: id,
-          })
-          .strict(),
-      )
-      .max(CONCEPT_LIMITS.concepts),
-    links: z.array(z.object({ from: id, to: id, label: line(CONCEPT_LIMITS.relation, 0) }).strict()).max(CONCEPT_LIMITS.links),
-  })
-  .strict();
-/** PUT /admin/readers/:id/concept-map; the structure is checked by `validateConceptMap`. */
-export const conceptMapPut = z.object({ data: conceptMapData }).strict();
 
 export const patchFlashcard = z
   .object({ front: text(LIMITS.flashcardSide.max, LIMITS.flashcardSide.min), back: text(LIMITS.flashcardSide.max, LIMITS.flashcardSide.min) })
@@ -337,6 +338,27 @@ export const magicLinkBody = z.looseObject({
 });
 /** POST /api/auth/update-user: only the display name (nickname etc. go through PATCH /api/me). */
 export const updateUserBody = z.object({ name: line(LIMITS.name.max, LIMITS.name.min).optional() }).strict();
+
+// ----- kennismeting (admin) -----
+export const kmBody = z
+  .object({
+    name: line(80),
+    date: z.number().int(),
+    dpdNumber: z.number().int().min(1).max(50).nullable(),
+    readers: z
+      .array(z.object({ readerId: id, questions: z.union([z.literal(20), z.literal(40)]), dpdSubject: line(80) }).strict())
+      .min(1)
+      .max(10),
+  })
+  .strict()
+  .refine((b) => new Set(b.readers.map((r) => r.readerId)).size === b.readers.length, { message: "Duplicate reader", path: ["readers"] })
+  .refine(
+    (b) => {
+      const max = Math.max(...b.readers.map((r) => r.questions));
+      return b.readers.filter((r) => r.questions === max).length === 1;
+    },
+    { message: "Exactly one reader must have the highest question count", path: ["readers"] },
+  );
 
 // ----- validation error responses -----
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);

@@ -3,18 +3,19 @@
 </p>
 
 <p align="center">
-  Study a course reader through AI-generated lessons, flashcards, quizzes, audio lessons and live quiz battles.<br>
+  Study a course reader through AI-generated lessons, flashcards, quizzes, audio lessons and live quiz battles,<br>
+  and practise for the kennismeting with your real DPD results next to your practice scores.<br>
   Mobile-first, installable as an app, Dutch and English.
 </p>
 
 ---
 
-An admin uploads a reader PDF. The AI splits it into one lesson per paragraph and generates the study material from the full paragraph text. Students then walk a lesson path through a world that grows as they progress, practise with spaced repetition, and battle each other live.
+An admin uploads a reader PDF. The AI splits it into one lesson per paragraph and generates the study material from the full paragraph text. Students then work through the lessons week by week from their home dashboard, practise with spaced repetition, prepare for the kennismeting, and battle each other live.
 
 ## Features
 
 **For students**
-- **Lesson path**: a game-style road through hand-drawn worlds (forest, village, city, harbour, jungle, desert, mountains, campus). Each lesson's scenery builds up as you master it.
+- **Home**: a dashboard with a "pick up where you left off" card, the lessons grouped by week, a reader switcher, your streak, level and daily goal, quests and the weekly leaderboard, and a countdown card for the next kennismeting.
 - **Summary**: key points and a searchable glossary per lesson.
 - **Luisterles**: a 5–7 minute spoken audio lesson per paragraph, with real-world examples and a "Test jezelf" quiz at the end. It has chapters, speed control, lock-screen controls and resume.
 - **Flashcards**: spaced repetition with [FSRS](https://github.com/open-spaced-repetition/ts-fsrs), plus a daily review queue across all lessons.
@@ -24,12 +25,21 @@ An admin uploads a reader PDF. The AI splits it into one lesson per paragraph an
 - **Quiz Battle**: live multiplayer with a 6-digit code. The host sets the time per question, double points, question count and difficulty. It has a countdown, podium and presentation mode.
 - **Progress**: XP, levels, streaks, daily quests, more than 50 badges, mastery per lesson, and weekly and all-time leaderboards (with opt-out and nicknames).
 - **Look and language**: installable PWA, light and dark theme, Dutch and English.
+- **Kennismeting**: one page (`/km`) for the next kennismeting the admin has planned, with all its readers:
+  - **Practice table**: subjects × the five HBO-i activities (Analyseren, Adviseren, Ontwerpen, Realiseren, Manage & Control) plus a total, coloured like DPD and Ans, built from your latest answer to each question. Tap a cell to practise exactly that cell.
+  - **Practice kennismeting**: as many questions per subject as the real one, section by section in the same order, shuffled only within a section. Also practice per subject, weak spots, and wrong answers again, in practice mode (explanation right away) or test mode (results at the end). Each correct answer earns 10 XP; after 100 answers a day it earns a tenth of that.
+  - **Flashcards** of the kennismeting's readers with "Ken ik / Nog niet", wired into FSRS.
+  - **Summary**: a short AI exam summary per subject.
+  - **Listening**: the weekly audio episodes of all readers in one place, with resume.
+  - **DPD import**: fetch your real kennismeting results from the Datapuntendashboard ([dpd.hbo-ict.org](https://dpd.hbo-ict.org)). DPD mails you a login link; you paste it in, and the server signs in to DPD once, reads the Kennismeting rows of the newest semester and signs out. The link, DPD's session cookie and the session itself are used once in memory and never stored or logged; only the scores are saved, and you can delete them. They show as "Echte kennismetingen" next to the practice table and drive "Zwakke punten".
 - **Link previews**: links pasted in Discord, WhatsApp, Slack, Teams or iMessage show a themed card. A battle link shows a live invite with the room code, host, lesson, player count, status and settings (never player names), rendered on the server with satori and resvg.
 
 **For admins**
 - **Readers**: upload a PDF, review the AI's lesson split (codes, titles, weeks, page ranges), then generate content for everything, for missing lessons or for a single lesson. All generated content can be edited.
 - **AI settings**: choose a provider and model per role: content generation, tutor and grading, and the voice for audio lessons. The providers are Gemini, Claude, OpenAI and OpenRouter, and model lists are fetched live. API keys are stored AES-GCM encrypted in the database.
 - **Publishing and users**: publish and unpublish readers, and promote users to admin.
+- **Kennismetingen** (under **Admin → AI settings**): plan each kennismeting with a name, date and the readers in it, the number of questions per reader, their order and the subject name in DPD. Students practise for the next one. New questions get an HBO-i activity tag from the AI; on a reader's admin page a one-off "tag questions" job tags the questions of older readers, and the exam summary for the Summary tab is generated.
+- **DPD import on/off**: the "DPD-import aan" switch next to the kennismetingen turns the DPD import off for everyone at once (for example when DPD changes); earlier imported scores stay visible and can still be deleted. When DPD's page no longer looks as expected, the import stops and the admins get one bug report an hour in the feedback inbox.
 
 **Sign-in** is by email magic link only. It is limited to the configured domains: by default `@windesheim.nl` and `@student.windesheim.nl`.
 
@@ -83,6 +93,8 @@ All configuration is through environment variables.
 
 The container keeps everything under **`/app/data`**. Mount a volume there, or you lose your data when the container is replaced.
 
+**Outbound calls.** Besides the AI providers and Resend, the server calls `https://dpd.hbo-ict.org` (HTTPS and a WebSocket) for the DPD import, only when a student asks for a login link or pastes one. Allow that host in your egress rules, or turn the import off under **Admin → AI settings** ("DPD-import aan").
+
 ### Rate limits
 
 All limits are enforced on the server and answer `429` with `{"error":"RATE_LIMITED","retryAfter":<seconds>}` and a `Retry-After` header; the app shows a "try again in …" message.
@@ -116,6 +128,9 @@ All limits are enforced on the server and answer `429` with `{"error":"RATE_LIMI
 | Creating a battle | user | 10 per 10 minutes |
 | Joining a battle | user | 20 per minute |
 | Link-preview images (`/og/battle/*`) | IP | 60 per minute |
+| DPD login-link requests | user | 3 per hour |
+| DPD login-link requests | DPD address (across users) | 3 per hour |
+| DPD imports | user | 10 per hour |
 
 Admins get twice the AI limits above (not an exemption).
 
@@ -261,9 +276,9 @@ Without `RESEND_API_KEY`, sign-in links are printed in the API console. Sign in 
 **Project layout**
 
 ```
-src/            React app: pages, components, lesson world, locales (nl/en)
-server/         Hono API: auth, routes, AI pipeline (content, tutor, audio), battles, migrations
-shared/         Code shared by client and server (badges, battle rules)
+src/            React app: pages, components, locales (nl/en)
+server/         Hono API: auth, routes, AI pipeline (content, tutor, audio), battles, DPD client, migrations
+shared/         Code shared by client and server (badges, battle rules, kennismeting rules)
 tests/          Unit tests (bun test)
 scripts/e2e/    End-to-end API tests
 deploy/         Kubernetes manifests

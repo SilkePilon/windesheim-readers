@@ -23,7 +23,7 @@ import { getQuests, recordQuestEvent } from "../lib/quests";
 import { awardWithQuests } from "../lib/award";
 import { badgeOverview, checkBadges, eventsForReason } from "../lib/badges";
 import type { QuestEvent } from "../../shared/quests";
-import { computeMastery, levelFromXp, quizXpFactor, quizXpPerCorrect, XP, type BadgeId } from "../../shared/game";
+import { computeMastery, levelFromXp, LISTENED_SHARE, quizXpFactor, quizXpPerCorrect, XP, type BadgeId } from "../../shared/game";
 import { isBadgeId } from "../../shared/badges";
 import { getPageText } from "../ai/pipeline";
 import { gradeExplanation, gradeOpenAnswer, tutorInstructions } from "../ai/tutor";
@@ -34,9 +34,6 @@ import { chapterPath, PUBLIC_AUDIO_COLUMNS, publicAudio } from "../ai/audio";
 import { serveChapter } from "../lib/audio-file";
 import * as input from "../lib/input";
 
-/** Listening at least this share of the luisterles counts as having read the summary. */
-export const LISTENED_SHARE = 0.9;
-
 /** Today's quiz XP factor for this user and lesson (diminishing after 3 quizzes per day). */
 async function todayQuizFactor(userId: string, lessonId: string) {
   const [{ n } = { n: 0 }] = await db
@@ -46,52 +43,33 @@ async function todayQuizFactor(userId: string, lessonId: string) {
   return quizXpFactor(n);
 }
 
-/** A quiz on one lesson (`lessonId`), or a reader session (`readerId`, questions from many lessons). */
+/** A quiz on one lesson (`lessonId`), or a KM practice session (`kmId`, questions from many lessons). */
 export interface QuizSession {
   userId: string;
   lessonId: string | null;
-  readerId?: string;
-  /** Every question the session may check (reader sessions also list their open questions). */
   questionIds: string[];
   /** First check per question. */
   results: Map<string, boolean>;
   createdAt: number;
-  /** Reader sessions: the number of cards in the plan, for the day record. */
-  cards?: number;
-  /** Reader sessions: the number of quiz (checkable) questions in the plan; open questions not counted. */
-  quizCount?: number;
-  /** Reader sessions: the plan they were built for (day and sessions done that day) and the items as sent. */
-  planKey?: string;
-  items?: unknown[];
-  /** Reader sessions: open questions graded under this session (left out when the session is resumed). */
-  graded?: Set<string>;
-  /** Reader sessions are kept after submit (their open answers may still be graded) but can't be checked or submitted again. */
-  submitted?: boolean;
+  /** KM practice sessions: the kennismeting they belong to (lessonId stays null). */
+  kmId?: string;
 }
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000;
 const quizSessions = new Map<string, QuizSession>();
 
-export function createQuizSession(
-  userId: string,
-  lessonId: string | null,
-  questionIds: string[],
-  readerId?: string,
-  extra: Pick<QuizSession, "cards" | "quizCount" | "planKey" | "items"> = {},
-) {
+/** A new quiz session. A user has at most one open KM practice session: a new one drops the previous one. */
+export function createQuizSession(userId: string, lessonId: string | null, questionIds: string[], extra: Pick<QuizSession, "kmId"> = {}) {
   const cutoff = Date.now() - SESSION_TTL_MS;
-  for (const [id, s] of quizSessions) if (s.createdAt < cutoff) quizSessions.delete(id);
+  for (const [id, s] of quizSessions) {
+    if (s.createdAt < cutoff || (extra.kmId && s.kmId && s.userId === userId)) quizSessions.delete(id);
+  }
   const id = nanoid();
-  quizSessions.set(id, { userId, lessonId, readerId, questionIds, results: new Map(), createdAt: Date.now(), ...extra });
+  quizSessions.set(id, { userId, lessonId, questionIds, results: new Map(), createdAt: Date.now(), ...extra });
   return id;
 }
 
-/** The open (unsubmitted, unexpired) reader session of this user for this plan, if any. */
-export function findOpenReaderSession(userId: string, readerId: string, planKey: string): { id: string; session: QuizSession } | undefined {
-  const cutoff = Date.now() - SESSION_TTL_MS;
-  for (const [id, s] of quizSessions) {
-    if (s.userId === userId && s.readerId === readerId && s.planKey === planKey && !s.submitted && s.createdAt >= cutoff) return { id, session: s };
-  }
-  return undefined;
+export function deleteQuizSession(id: string) {
+  quizSessions.delete(id);
 }
 
 /** The session, or undefined when it doesn't exist or is older than 3 hours. */
@@ -104,8 +82,6 @@ export function getQuizSession(id: string): QuizSession | undefined {
   return s;
 }
 const NEW_CARDS_PER_SESSION = 15;
-/** A reader-session open answer counts for this share of bestExplain. */
-const SESSION_EXPLAIN_WEIGHT = 0.6;
 
 /**
  * Award XP, advance the daily quests and check the badges the action can earn, with one
@@ -505,8 +481,8 @@ export const learn = new Hono<AppEnv>()
     const next = scheduler.next(existing ? toCard(existing) : createEmptyCard(now), now, rating as Grade).card;
     await db
       .insert(schema.cardReview)
-      .values({ userId: u.id, flashcardId, lessonId: card.lessonId, ...fromCard(next) })
-      .onConflictDoUpdate({ target: [schema.cardReview.userId, schema.cardReview.flashcardId], set: fromCard(next) });
+      .values({ userId: u.id, flashcardId, lessonId: card.lessonId, ...fromCard(next), lastRating: rating })
+      .onConflictDoUpdate({ target: [schema.cardReview.userId, schema.cardReview.flashcardId], set: { ...fromCard(next), lastRating: rating } });
 
     const res = await award(u.id, XP.card[rating] ?? 1, "card", [
       { kind: "card_review" },
@@ -540,13 +516,13 @@ export const learn = new Hono<AppEnv>()
     const { sessionId, answer } = input.quizCheck.parse(await c.req.json());
     const session = getQuizSession(sessionId);
     const qid = c.req.param("id");
-    if (!session || session.userId !== u.id || session.submitted || !session.questionIds.includes(qid)) return c.json({ error: "NO_SESSION" }, 400);
+    if (!session || session.userId !== u.id || !session.questionIds.includes(qid)) return c.json({ error: "NO_SESSION" }, 400);
     const q = await db.query.question.findFirst({ where: eq(schema.question.id, qid) });
     if (!q || q.data.type === "open") return c.json({ error: "NOT_FOUND" }, 404);
     // The exact shape for this question type (a number for mc, a boolean for tf, ...).
     const correct = checkAnswer(q.data, input.answerFor(q.data.type).parse(answer));
     // Only the first check counts, for the session and for the per-question history.
-    if (!session.results.has(qid) && !session.submitted) {
+    if (!session.results.has(qid)) {
       session.results.set(qid, correct);
       const lastAt = new Date();
       await db
@@ -565,7 +541,7 @@ export const learn = new Hono<AppEnv>()
     const lessonId = c.req.param("id");
     const { sessionId } = input.quizSubmit.parse(await c.req.json());
     const session = getQuizSession(sessionId);
-    if (!session || session.userId !== u.id || session.readerId || session.lessonId !== lessonId) return c.json({ error: "NO_SESSION" }, 400);
+    if (!session || session.userId !== u.id || session.kmId || session.lessonId !== lessonId) return c.json({ error: "NO_SESSION" }, 400);
     quizSessions.delete(sessionId);
     const max = session.questionIds.length;
     const correct = [...session.results.values()].filter(Boolean).length;
@@ -598,7 +574,7 @@ export const learn = new Hono<AppEnv>()
     const u = c.get("user");
     const q = await db.query.question.findFirst({ where: eq(schema.question.id, c.req.param("id")) });
     if (!q || q.data.type !== "open") return c.json({ error: "NOT_FOUND" }, 404);
-    const { answer, sessionId } = input.openAnswer.parse(await c.req.json());
+    const { answer } = input.openAnswer.parse(await c.req.json());
     const { modelAnswer, rubric } = q.data;
     const quota = consumeAi(u, "grade");
     if (!quota.ok) return dailyLimitReached(c, quota);
@@ -606,12 +582,6 @@ export const learn = new Hono<AppEnv>()
       gradeOpenAnswer({ question: q.prompt, modelAnswer, rubric, answer, locale: u.locale ?? "nl" }),
     );
     await db.insert(schema.attempt).values({ id: nanoid(), userId: u.id, lessonId: q.lessonId, kind: "explain", score: grade.score, maxScore: 100 });
-    // In a reader session one answer is weaker evidence than the full explain exercise: 0.6 weight.
-    const session = sessionId ? getQuizSession(sessionId) : undefined;
-    if (session?.readerId && session.userId === u.id && session.questionIds.includes(q.id)) {
-      (session.graded ??= new Set()).add(q.id);
-      await updateProgress(u.id, q.lessonId, { explain: (grade.score / 100) * SESSION_EXPLAIN_WEIGHT });
-    }
     const res = await award(u.id, grade.score * XP.openPerPoint, "open", [{ kind: "open", lessonId: q.lessonId }]);
     return c.json({ ...grade, ...res, modelAnswer: q.data.modelAnswer });
   })

@@ -31,6 +31,8 @@ export function AppLayout({ children }: { children?: ReactNode }) {
     [],
   );
   const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
+  // Home and admin use the desktop width; other pages keep a reading column.
+  const width = pathname === "/" ? "max-w-7xl" : isAdminPage ? "max-w-6xl" : "max-w-5xl";
 
   return (
     <div className="min-h-dvh">
@@ -41,7 +43,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
           help ? "pb-[calc(152px+env(safe-area-inset-bottom))] md:pb-24" : "pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-8",
         )}
       >
-        <div className={cn("mx-auto w-full", isAdminPage ? "max-w-6xl" : "max-w-5xl")}>
+        <div className={cn("mx-auto w-full", width)}>
           <Suspense fallback={<PageSpinner />}>{children ?? <Outlet />}</Suspense>
         </div>
       </main>

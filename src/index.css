@@ -376,13 +376,11 @@
 
 /* ---------- View transitions (`@/lib/motion`) ----------
    Pages: the content (root) fades + slides 12 px, from the right going forward and from
-   the left going back (<html data-nav-dir>). Dock, rail, the StudyShell header, the home
-   chips, the admin header and the toaster have their own names: when both pages have them only the
-   live new one shows, so they stay put (and the dock pill still slides). */
+   the left going back (<html data-nav-dir>). Dock, rail, the StudyShell header, the admin
+   header and the toaster have their own names: when both pages have them only the live new one shows, so they stay put (and the dock pill still slides). */
 .vt-dock { view-transition-name: dock; }
 .vt-rail { view-transition-name: rail; }
 .vt-study-header { view-transition-name: study-header; }
-.vt-chips { view-transition-name: chips; }
 .vt-admin-header { view-transition-name: admin-header; }
 /* Sonner's single toaster list (one position at a time): toasts stay put, not slide along.
    The list itself is 0 px tall (the toasts hang out of it, anchored to its top or bottom

@@ -44,6 +44,8 @@ describe("parseKmTable", () => {
     const kms = parseKmTable(sessionDom());
     expect(kms.map((k) => k.km)).toEqual([1, 2, 3, 4]);
     expect(kms.map((k) => k.subjects.length)).toEqual([5, 1, 2, 3]);
+    // DPD greys out Kennismeting 3 (not taken): its total cells are lightgrey.
+    expect(kms.map((k) => k.missed)).toEqual([false, false, true, false]);
 
     const km4 = kms[3]!;
     expect(km4.subjects.map((s) => s.subject)).toEqual(["Gebruikersinteractie", "Software", "Organisatieprocessen"]);

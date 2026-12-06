@@ -99,6 +99,8 @@ export interface KmReader { readerId: string; title: string; subject: string; co
 export interface KmCell { readerId: string; activity: Activity | null; total: number; answered: number; correct: number }
 export interface DpdKm {
   km: number;
+  /** DPD greys the row out: the student didn't take this Kennismeting (its cells read 0). */
+  missed: boolean;
   totals: Record<Activity, { correct: number; total: number } | null>;
   subjects: { subject: string; cells: Record<Activity, { correct: number; total: number } | null> }[];
 }

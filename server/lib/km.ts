@@ -80,13 +80,13 @@ export function activeKm(now = new Date()) {
 type WeakCell = KmView["weak"]["cells"][number];
 
 /**
- * Weak spots from the latest DPD KM with any answers: its subject rows mapped to the (visible)
+ * Weak spots from the latest DPD KM the student took (not greyed out) with any answers: its subject rows mapped to the (visible)
  * KM readers by `dpdSubject` (trimmed, case-insensitive). `count` is how many KM questions that
  * reader x activity has here. Empty when nothing maps or nothing is weak.
  */
 function dpdWeakCells(kms: DpdKm[], readers: KmView["readers"], cells: KmCell[]): WeakCell[] {
   const latest = kms
-    .filter((k) => Object.values(k.totals).some((t) => t && t.total > 0))
+    .filter((k) => !k.missed && Object.values(k.totals).some((t) => t && t.total > 0))
     .sort((a, b) => b.km - a.km)[0];
   if (!latest) return [];
   const norm = (s: string) => s.trim().toLowerCase();

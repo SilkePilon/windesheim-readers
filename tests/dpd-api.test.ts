@@ -93,7 +93,7 @@ const cells = (v: Partial<Record<Activity, [number, number]>>) => {
 /** KM1 and KM2 scored; KM3 is listed with 0-answer totals only, so it isn't "the latest". */
 const KMS: DpdKm[] = [
   {
-    km: 2,
+    km: 2, missed: false,
     totals: cells({ analyseren: [3, 6], realiseren: [4, 4] }),
     subjects: [
       { subject: "Software", cells: cells({ realiseren: [1, 4], analyseren: [5, 5] }) },
@@ -103,11 +103,11 @@ const KMS: DpdKm[] = [
     ],
   },
   {
-    km: 1,
+    km: 1, missed: false,
     totals: cells({ adviseren: [2, 2] }),
     subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8] }) }],
   },
-  { km: 3, totals: cells({ analyseren: [0, 0] }), subjects: [] },
+  { km: 3, missed: false, totals: cells({ analyseren: [0, 0] }), subjects: [] },
 ];
 
 let fetchCalls: string[] = [];
@@ -188,7 +188,7 @@ const view = async (who: Who) => (await res(call(who, "GET", "/km"))).json;
 const rows = (who: Who) => db.select().from(schema.dpdResult).where(eq(schema.dpdResult.userId, uid(who))).all();
 const dpdEmailOf = (who: Who) => db.select({ e: schema.user.dpdEmail }).from(schema.user).where(eq(schema.user.id, uid(who))).get()!.e;
 const reports = () => db.select().from(schema.feedback).where(ours).all();
-const OLD = { km: 9, subject: "Oud", activity: "analyseren", correct: 1, total: 2, fetchedAt: new Date(1000) };
+const OLD = { km: 9, missed: false, subject: "Oud", activity: "analyseren", correct: 1, total: 2, fetchedAt: new Date(1000) };
 const seedOld = (who: Who) => {
   db.delete(schema.dpdResult).where(eq(schema.dpdResult.userId, uid(who))).run();
   db.insert(schema.dpdResult).values({ ...OLD, userId: uid(who) }).run();
@@ -338,23 +338,23 @@ describe("POST /km/dpd/import", () => {
     expect(rows("other")).toHaveLength(1); // untouched
 
     const expected = [
-      { km: 1, totals: KMS[1]!.totals, subjects: [{ subject: "Software", cells: KMS[1]!.subjects[0]!.cells }] },
+      { km: 1, missed: false, totals: KMS[1]!.totals, subjects: [{ subject: "Software", cells: KMS[1]!.subjects[0]!.cells }] },
       {
-        km: 2,
+        km: 2, missed: false,
         totals: KMS[0]!.totals,
         subjects: ["  gebruikersINTERACTIE ", "Hardware Interfacing", "Infrastructuur", "Software"].map((s) => ({
           subject: s,
           cells: KMS[0]!.subjects.find((x) => x.subject === s)!.cells,
         })),
       },
-      { km: 3, totals: KMS[2]!.totals, subjects: [] },
+      { km: 3, missed: false, totals: KMS[2]!.totals, subjects: [] },
     ];
     expect(r.json.kms).toEqual(expected);
     const v = await view("student");
     expect(v.dpd).toEqual({ fetchedAt: r.json.fetchedAt, kms: expected });
 
     // A second import replaces everything.
-    nextFetch = async () => [{ km: 4, totals: cells({ ontwerpen: [1, 2] }), subjects: [] }];
+    nextFetch = async () => [{ km: 4, missed: false, totals: cells({ ontwerpen: [1, 2] }), subjects: [] }];
     expect((await doImport("student")).status).toBe(200);
     expect(rows("student").map((x) => [x.km, x.subject, x.activity])).toEqual([[4, "__total__", "ontwerpen"]]);
   });
@@ -377,17 +377,33 @@ describe("POST /km/dpd/import", () => {
   });
 
   test("falls back to practice weak spots when no DPD subject matches", async () => {
-    nextFetch = async () => [{ km: 1, totals: cells({ analyseren: [0, 4] }), subjects: [{ subject: "Onbekend", cells: cells({ analyseren: [0, 4] }) }] }];
+    nextFetch = async () => [{ km: 1, missed: false, totals: cells({ analyseren: [0, 4] }), subjects: [{ subject: "Onbekend", cells: cells({ analyseren: [0, 4] }) }] }];
     expect((await doImport("student")).status).toBe(200);
     const v = await view("student");
     expect(v.dpd.kms).toHaveLength(1);
     expect(v.weak.source).toBe("practice");
   });
 
+  test("a Kennismeting DPD greyed out (not taken) is stored as missed and never gives weak spots", async () => {
+    nextFetch = async () => [
+      { km: 1, missed: false, totals: cells({ realiseren: [1, 4] }), subjects: [{ subject: "Software", cells: cells({ realiseren: [1, 4] }) }] },
+      { km: 2, missed: true, totals: cells({ ontwerpen: [0, 3] }), subjects: [{ subject: "Gebruikersinteractie", cells: cells({ ontwerpen: [0, 3] }) }] },
+    ];
+    expect((await doImport("student")).status).toBe(200);
+    const v = await view("student");
+    expect(v.dpd.kms.map((k: DpdKm) => [k.km, k.missed])).toEqual([
+      [1, false],
+      [2, true],
+    ]);
+    expect(rows("student").every((r) => r.missed === (r.km === 2))).toBe(true);
+    // KM2 is newer but wasn't taken: weak spots come from KM1.
+    expect(v.weak).toEqual({ source: "dpd", cells: [{ readerId: RS[0], activity: "realiseren", label: "SO · Realiseren", count: 3 }] });
+  });
+
   test("skips weak DPD cells without KM questions; none left falls back to practice", async () => {
     // Software Adviseren 0/8 is the weakest, but Software has no Adviseren questions: not practisable.
     nextFetch = async () => [
-      { km: 1, totals: cells({ adviseren: [0, 8] }), subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8], realiseren: [1, 4] }) }] },
+      { km: 1, missed: false, totals: cells({ adviseren: [0, 8] }), subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8], realiseren: [1, 4] }) }] },
     ];
     expect((await doImport("student")).status).toBe(200);
     expect((await view("student")).weak).toEqual({
@@ -395,7 +411,7 @@ describe("POST /km/dpd/import", () => {
       cells: [{ readerId: RS[0], activity: "realiseren", label: "SO · Realiseren", count: 3 }],
     });
 
-    nextFetch = async () => [{ km: 1, totals: cells({ adviseren: [0, 8] }), subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8] }) }] }];
+    nextFetch = async () => [{ km: 1, missed: false, totals: cells({ adviseren: [0, 8] }), subjects: [{ subject: "Software", cells: cells({ adviseren: [0, 8] }) }] }];
     expect((await doImport("student")).status).toBe(200);
     expect((await view("student")).weak.source).toBe("practice");
   });
@@ -428,7 +444,7 @@ describe("storage", () => {
   test("a duplicate subject keeps its first cells; a subject named like the totals row is skipped", async () => {
     nextFetch = async () => [
       {
-        km: 5,
+        km: 5, missed: false,
         totals: cells({ analyseren: [1, 2] }),
         subjects: [
           { subject: "Software", cells: cells({ analyseren: [3, 4] }) },
@@ -441,7 +457,7 @@ describe("storage", () => {
     expect(r.status).toBe(200);
     expect(r.json.kms).toEqual([
       {
-        km: 5,
+        km: 5, missed: false,
         totals: cells({ analyseren: [1, 2] }),
         subjects: [{ subject: "Software", cells: cells({ analyseren: [3, 4], ontwerpen: [2, 2] }) }],
       },
@@ -467,7 +483,7 @@ describe("DB failures", () => {
 
   test("a failing write answers a bare 500 and logs neither the address nor the scores", async () => {
     const from = out.length;
-    nextFetch = async () => [{ km: 1, totals: cells({ analyseren: [SECRET_SCORE, SECRET_SCORE] }), subjects: [{ subject: SECRET_SUBJECT, cells: cells({ analyseren: [1, 2] }) }] }];
+    nextFetch = async () => [{ km: 1, missed: false, totals: cells({ analyseren: [SECRET_SCORE, SECRET_SCORE] }), subjects: [{ subject: SECRET_SUBJECT, cells: cells({ analyseren: [1, 2] }) }] }];
     const bodies: string[] = [];
     await refusing(`BEFORE UPDATE OF dpd_email ON main."user"`, async () => {
       const r = await request("student", SECRET_EMAIL);

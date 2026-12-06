@@ -53,6 +53,10 @@ function checkHeader(table: DomNode): void {
   if (names.length !== want.length + 1 || want.some((w, i) => names[i + 1] !== w)) throw changed("activity columns differ");
 }
 
+/** DPD fills the cells of a Kennismeting the student didn't take with light grey. */
+const GREY = /background-color:\s*light-?gr[ae]y\b/i;
+const isGrey = (td: DomNode) => GREY.test(td.attrs.style ?? "");
+
 function readCells(tds: DomNode[]): Cells {
   if (tds.length !== ACTIVITIES.length + 1) throw changed("row has the wrong number of cells");
   const out = {} as Cells;
@@ -91,7 +95,7 @@ export function parseKmTable(dom: DomNode): DpdKm[] {
     if (km) {
       // A collapsed row hides its subjects; parsing it would store partial data.
       if (km.collapsed) throw changed("a Kennismeting row is still collapsed");
-      current = { km: km.km, totals: readCells(tds), subjects: [] };
+      current = { km: km.km, missed: tds.slice(1).every(isGrey), totals: readCells(tds), subjects: [] };
       kms.push(current);
       continue;
     }

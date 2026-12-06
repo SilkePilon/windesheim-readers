@@ -188,8 +188,11 @@ function Value({ counts, compact }: { counts: Counts; compact?: boolean }) {
 
 const LEGEND = ["low", "mid", "good", "great", "top"] as const;
 
-/** The five DPD bands plus "not practised" (left out with `practice={false}`: DPD's table has none), under the table. */
-export function KmLegend({ className, practice = true }: { className?: string; practice?: boolean }) {
+/**
+ * The five DPD bands plus "not practised" (left out with `practice={false}`: DPD's table has none)
+ * and, with `missed`, DPD's grey "not taken", under the table.
+ */
+export function KmLegend({ className, practice = true, missed = false }: { className?: string; practice?: boolean; missed?: boolean }) {
   const { t } = useTranslation();
   return (
     <ul aria-label={t("km.legend.label")} className={cn("flex flex-wrap gap-x-3.5 gap-y-1.5 text-xs font-bold text-muted-foreground", className)}>
@@ -203,6 +206,12 @@ export function KmLegend({ className, practice = true }: { className?: string; p
         <li className="inline-flex items-center gap-1.5">
           <span aria-hidden className="size-3 rounded-[4px] bg-track" />
           {t("km.legend.none")}
+        </li>
+      )}
+      {missed && (
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden className="size-3 rounded-[4px] bg-track" />
+          {t("km.legend.missed")}
         </li>
       )}
     </ul>

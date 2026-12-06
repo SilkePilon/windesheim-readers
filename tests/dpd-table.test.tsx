@@ -46,11 +46,12 @@ const cell = (src: { html: string; tags: ReturnType<typeof scanTags> }, row: str
 const page = { html, tags };
 
 describe("DpdTable", () => {
-  test("a subject cell of the newest Kennismeting shows correct (total) in its band colour", () => {
-    // Kennismeting 4, Gebruikersinteractie, Analyseren: 6 of 9 = 0.667 → light green.
+  test("a subject cell of the newest Kennismeting shows correct (total) as a light tint of its band", () => {
+    // Kennismeting 4, Gebruikersinteractie, Analyseren: 6 of 9 = 0.667 → light green, as a tint with a solid edge.
     const td = cell(page, "4|Gebruikersinteractie", "analyseren");
-    expect(td.attrs.style).toContain("background:rgb(141,204,107)");
-    expect(td.attrs.style).toContain("color:#0e1c28");
+    expect(td.attrs.style).toContain("background:color-mix(in oklab, rgb(141,204,107) 28%, transparent)");
+    expect(td.attrs.style).toContain("box-shadow:inset 0 0 0 2px rgb(141,204,107)");
+    expect(td.attrs.style).not.toContain("color:#0e1c28");
     const text = textOf(html, td);
     expect(text).toContain("6");
     expect(text).toContain("(9)");
@@ -62,6 +63,29 @@ describe("DpdTable", () => {
     expect(td.attrs.style).toContain("background:rgb(105,194,115)");
     expect(textOf(html, td)).toContain("17");
     expect(textOf(html, td)).toContain("(22)");
+  });
+
+  test("a Kennismeting DPD greyed out is grey and labelled niet gemaakt", () => {
+    // Kennismeting 3 wasn't taken: every total cell is grey, no band colour, whatever its numbers.
+    for (const a of ["analyseren", "adviseren", "ontwerpen", "realiseren", "manage_control"]) {
+      const td = cell(page, "3", a);
+      expect(td.attrs.style).toBeUndefined();
+      expect(td.attrs["data-missed"]).toBe("true");
+      expect(td.attrs.class).toContain("bg-track");
+      expect(td.attrs.title).toContain("niet gemaakt");
+    }
+    // Opened (alone, so it is the newest), its subject rows are grey outlines.
+    const open = render(kms.filter((k) => k.km === 3));
+    const sub = cell({ html: open, tags: scanTags(open) }, "3|Software", "analyseren");
+    expect(sub.attrs.style).toBeUndefined();
+    expect(sub.attrs.class).toContain("bg-transparent");
+  });
+
+  test("the newest Kennismeting the student took starts open, not a newer one they missed", () => {
+    const list = [...kms.filter((k) => k.km !== 3), { ...kms.find((k) => k.km === 3)!, km: 5 }];
+    const out = render(list);
+    const expanded = scanTags(out).filter((t) => t.name === "button" && t.attrs["aria-expanded"] === "true");
+    expect(expanded.map((b) => textOf(out, b))).toEqual(["4Kennismeting 4"]);
   });
 
   test("a null cell shows a dash", () => {
@@ -76,7 +100,7 @@ describe("DpdTable", () => {
   test("rows are labelled Kennismeting n with a toggle; only the newest is open", () => {
     const toggles = tags.filter((t) => t.name === "button" && "aria-expanded" in t.attrs);
     // The full label (shown from sm, read by screen readers), after the phone label (the number, aria-hidden).
-    expect(toggles.map((b) => textOf(html, b))).toEqual(["1Kennismeting 1", "2Kennismeting 2", "3Kennismeting 3", "4Kennismeting 4"]);
+    expect(toggles.map((b) => textOf(html, b))).toEqual(["1Kennismeting 1", "2Kennismeting 2", "3Kennismeting 3niet gemaakt", "4Kennismeting 4"]);
     expect(html).toContain('<span aria-hidden="true" class="sm:hidden">4</span><span class="max-sm:sr-only">Kennismeting 4</span>');
     expect(toggles.map((b) => b.attrs["aria-expanded"])).toEqual(["false", "false", "false", "true"]);
     // Subject rows only for Kennismeting 4.

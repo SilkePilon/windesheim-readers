@@ -691,6 +691,7 @@ const en: Messages = {
       great: "85–99%",
       top: "all correct",
       none: "not practised yet",
+      missed: "not taken",
     },
     dpd: {
       link: "Link DPD",
@@ -735,7 +736,9 @@ const en: Messages = {
         column: "Knowledge test",
         row: "Knowledge test {{n}}",
         subject: "↳ {{subject}}",
+        missed: "not taken",
         cellLabel: "{{row}}, {{activity}}: {{correct}} correct of {{total}}",
+        missedCellLabel: "{{row}}, {{activity}}: not taken ({{total}} questions)",
       },
       fetched: "Fetched from DPD · {{when}}",
       delete: "Delete DPD scores",

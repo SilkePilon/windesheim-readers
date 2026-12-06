@@ -1,6 +1,7 @@
 [
   {
     "km": 1,
+    "missed": false,
     "totals": {
       "analyseren": {
         "correct": 9,
@@ -150,6 +151,7 @@
   },
   {
     "km": 2,
+    "missed": false,
     "totals": {
       "analyseren": {
         "correct": 14,
@@ -202,6 +204,7 @@
   },
   {
     "km": 3,
+    "missed": true,
     "totals": {
       "analyseren": {
         "correct": 0,
@@ -279,6 +282,7 @@
   },
   {
     "km": 4,
+    "missed": false,
     "totals": {
       "analyseren": {
         "correct": 17,

@@ -689,6 +689,7 @@ const nl = {
       great: "85–99%",
       top: "alles goed",
       none: "nog niet geoefend",
+      missed: "niet gemaakt",
     },
     dpd: {
       link: "Koppel DPD",
@@ -733,7 +734,9 @@ const nl = {
         column: "Kennismeting",
         row: "Kennismeting {{n}}",
         subject: "↳ {{subject}}",
+        missed: "niet gemaakt",
         cellLabel: "{{row}}, {{activity}}: {{correct}} goed van {{total}}",
+        missedCellLabel: "{{row}}, {{activity}}: niet gemaakt ({{total}} vragen)",
       },
       fetched: "Opgehaald uit DPD · {{when}}",
       delete: "DPD-scores verwijderen",

@@ -31,18 +31,18 @@ const isActivity = (a: string): a is Activity => (ACTIVITIES as readonly string[
 export function saveDpdResults(userId: string, kms: DpdKm[], fetchedAt: Date) {
   const rows: (typeof schema.dpdResult.$inferInsert)[] = [];
   const seen = new Set<string>();
-  const add = (km: number, subject: string, cells: Cells) => {
+  const add = (km: number, missed: boolean, subject: string, cells: Cells) => {
     for (const activity of ACTIVITIES) {
       const c = cells[activity];
       const key = JSON.stringify([km, subject, activity]);
       if (!c || seen.has(key)) continue;
       seen.add(key);
-      rows.push({ userId, km, subject, activity, correct: c.correct, total: c.total, fetchedAt });
+      rows.push({ userId, km, subject, activity, correct: c.correct, total: c.total, missed, fetchedAt });
     }
   };
   for (const k of kms) {
-    add(k.km, TOTAL, k.totals);
-    for (const s of k.subjects) if (s.subject !== TOTAL) add(k.km, s.subject, s.cells);
+    add(k.km, k.missed, TOTAL, k.totals);
+    for (const s of k.subjects) if (s.subject !== TOTAL) add(k.km, k.missed, s.subject, s.cells);
   }
   db.transaction((tx) => {
     tx.delete(schema.dpdResult).where(eq(schema.dpdResult.userId, userId)).run();
@@ -54,13 +54,14 @@ export function saveDpdResults(userId: string, kms: DpdKm[], fetchedAt: Date) {
 export function loadDpdResults(userId: string): { fetchedAt: number; kms: DpdKm[] } | null {
   const rows = db.select().from(schema.dpdResult).where(eq(schema.dpdResult.userId, userId)).all();
   if (!rows.length) return null;
-  const kms = new Map<number, { totals: Cells; subjects: Map<string, Cells> }>();
+  const kms = new Map<number, { missed: boolean; totals: Cells; subjects: Map<string, Cells> }>();
   let fetchedAt = 0;
   for (const r of rows) {
     if (!isActivity(r.activity)) continue;
     fetchedAt = Math.max(fetchedAt, r.fetchedAt.getTime());
     let k = kms.get(r.km);
-    if (!k) kms.set(r.km, (k = { totals: emptyCells(), subjects: new Map() }));
+    if (!k) kms.set(r.km, (k = { missed: false, totals: emptyCells(), subjects: new Map() }));
+    if (r.missed) k.missed = true;
     let cells = k.totals;
     if (r.subject !== TOTAL) {
       cells = k.subjects.get(r.subject) ?? emptyCells();
@@ -76,6 +77,7 @@ export function loadDpdResults(userId: string): { fetchedAt: number; kms: DpdKm[
       .sort(([a], [b]) => a - b)
       .map(([km, k]) => ({
         km,
+        missed: k.missed,
         totals: k.totals,
         subjects: [...k.subjects.entries()]
           .sort(([a], [b]) => bySubject(a, b))

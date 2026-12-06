@@ -446,6 +446,8 @@ export const dpdResult = sqliteTable(
     activity: text("activity").notNull(),
     correct: integer("correct").notNull(),
     total: integer("total").notNull(),
+    /** The KM was greyed out in DPD (not taken); the same on every row of that KM. */
+    missed: integer("missed", { mode: "boolean" }).notNull().default(false),
     fetchedAt: ts("fetched_at").notNull().default(now),
   },
   (t) => [primaryKey({ columns: [t.userId, t.km, t.subject, t.activity] })],

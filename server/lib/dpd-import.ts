@@ -5,11 +5,14 @@
  */
 import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
+import { env } from "../env";
 import { fetchDpdResults, requestDpdLink } from "./dpd";
+import { devFakeDpd } from "./dpd/dev-fake";
 import { ACTIVITIES, type Activity, type DpdKm } from "../../shared/km";
 
-/** The DPD calls the routes make. Tests swap these functions out. */
-export const dpdClient = { requestDpdLink, fetchDpdResults };
+/** The DPD calls the routes make. Tests swap these functions out; DPD_FAKE=1 (dev only) uses the offline fake. */
+export const dpdClient = env.dpdFake ? { ...devFakeDpd } : { requestDpdLink, fetchDpdResults };
+if (env.dpdFake) console.warn("[dpd] DPD_FAKE=1: DPD is replaced by an offline fake");
 
 /** `dpd_result.subject` of a KM's totals row (DPD's own subjects never look like this). */
 const TOTAL = "__total__";

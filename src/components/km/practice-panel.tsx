@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Play, RotateCcw, Target, type LucideIcon } from "lucide-react";
+import { ChevronRight, Link2, Play, RefreshCw, RotateCcw, Target, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/game/segmented";
 import { readKmMode, saveKmMode, sumCells, type KmMode } from "@/lib/km";
@@ -9,16 +9,19 @@ import { cn } from "@/lib/utils";
 
 /**
  * The right-hand column of the Oefentoets tab (layout A): Proef-KM, one button per
- * reader, Zwakke punten, Foute vragen opnieuw, the practice/test mode toggle and the
- * stats line. Each button calls `onStart` with the round's request body.
+ * reader, Zwakke punten, Foute vragen opnieuw, Koppel DPD (while the import is switched on),
+ * the practice/test mode toggle and the stats line. Each practice button calls `onStart`
+ * with the round's request body; Koppel DPD calls `onLinkDpd`.
  */
 export function PracticePanel({
   view,
   onStart,
+  onLinkDpd,
   className,
 }: {
   view: KmView;
   onStart: (body: KmPracticeBody) => void;
+  onLinkDpd: () => void;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -70,6 +73,7 @@ export function PracticePanel({
             ? t("km.practice.weakHint", { cells: view.weak.cells.map((c) => c.label).join(", "), count: weakCount })
             : t("km.practice.weakNone")
         }
+        note={view.weak.source === "dpd" && view.weak.cells.length ? t("km.dpd.weakSource") : undefined}
         disabled={view.weak.cells.length === 0}
         onClick={() => onStart({ kind: "weak" })}
       />
@@ -80,6 +84,14 @@ export function PracticePanel({
         disabled={view.wrong === 0}
         onClick={() => onStart({ kind: "wrong" })}
       />
+      {view.dpdImport && (
+        <Action
+          icon={view.dpd ? RefreshCw : Link2}
+          title={t(view.dpd ? "km.dpd.refetch" : "km.dpd.link")}
+          hint={t(view.dpd ? "km.dpd.refetchHint" : "km.dpd.linkHint")}
+          onClick={onLinkDpd}
+        />
+      )}
 
       <div className="mt-1 flex flex-col gap-2">
         <span aria-hidden className="px-1 text-xs font-extrabold tracking-wide text-muted-foreground uppercase">
@@ -111,6 +123,7 @@ function Action({
   icon: Icon,
   title,
   hint,
+  note,
   onClick,
   disabled,
   primary,
@@ -119,6 +132,8 @@ function Action({
   icon?: LucideIcon;
   title: ReactNode;
   hint: string;
+  /** A second, smaller line under the hint. */
+  note?: string;
   onClick: () => void;
   disabled?: boolean;
   primary?: boolean;
@@ -168,6 +183,7 @@ function Action({
         >
           {hint}
         </span>
+        {note && <span className="font-sans text-[11px] leading-snug font-bold text-primary">{note}</span>}
       </span>
       {!compact && <ChevronRight className={cn("size-5 shrink-0", !primary && "text-muted-foreground")} strokeWidth={2.5} aria-hidden />}
     </Button>

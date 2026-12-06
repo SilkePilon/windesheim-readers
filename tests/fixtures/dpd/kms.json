@@ -1,0 +1,382 @@
+[
+  {
+    "km": 1,
+    "totals": {
+      "analyseren": {
+        "correct": 9,
+        "total": 17
+      },
+      "adviseren": {
+        "correct": 3,
+        "total": 6
+      },
+      "ontwerpen": {
+        "correct": 5,
+        "total": 15
+      },
+      "realiseren": {
+        "correct": 7,
+        "total": 17
+      },
+      "manage_control": {
+        "correct": 4,
+        "total": 5
+      }
+    },
+    "subjects": [
+      {
+        "subject": "Infrastructuur",
+        "cells": {
+          "analyseren": {
+            "correct": 1,
+            "total": 3
+          },
+          "adviseren": {
+            "correct": 1,
+            "total": 2
+          },
+          "ontwerpen": {
+            "correct": 0,
+            "total": 3
+          },
+          "realiseren": {
+            "correct": 1,
+            "total": 2
+          },
+          "manage_control": {
+            "correct": 2,
+            "total": 2
+          }
+        }
+      },
+      {
+        "subject": "Gebruikersinteractie",
+        "cells": {
+          "analyseren": {
+            "correct": 2,
+            "total": 5
+          },
+          "adviseren": {
+            "correct": 1,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 2,
+            "total": 3
+          },
+          "realiseren": {
+            "correct": 2,
+            "total": 2
+          },
+          "manage_control": {
+            "correct": 1,
+            "total": 1
+          }
+        }
+      },
+      {
+        "subject": "Software",
+        "cells": {
+          "analyseren": {
+            "correct": 0,
+            "total": 1
+          },
+          "adviseren": {
+            "correct": 1,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 2,
+            "total": 2
+          },
+          "realiseren": {
+            "correct": 3,
+            "total": 7
+          },
+          "manage_control": {
+            "correct": 1,
+            "total": 1
+          }
+        }
+      },
+      {
+        "subject": "Organisatieprocessen",
+        "cells": {
+          "analyseren": {
+            "correct": 6,
+            "total": 7
+          },
+          "adviseren": {
+            "correct": 0,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 0,
+            "total": 3
+          },
+          "realiseren": {
+            "correct": 0,
+            "total": 1
+          },
+          "manage_control": null
+        }
+      },
+      {
+        "subject": "Hardware Interfacing",
+        "cells": {
+          "analyseren": {
+            "correct": 0,
+            "total": 1
+          },
+          "adviseren": {
+            "correct": 0,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 1,
+            "total": 4
+          },
+          "realiseren": {
+            "correct": 1,
+            "total": 5
+          },
+          "manage_control": {
+            "correct": 0,
+            "total": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "km": 2,
+    "totals": {
+      "analyseren": {
+        "correct": 14,
+        "total": 17
+      },
+      "adviseren": {
+        "correct": 3,
+        "total": 3
+      },
+      "ontwerpen": {
+        "correct": 7,
+        "total": 8
+      },
+      "realiseren": {
+        "correct": 4,
+        "total": 5
+      },
+      "manage_control": {
+        "correct": 7,
+        "total": 7
+      }
+    },
+    "subjects": [
+      {
+        "subject": "Gebruikersinteractie",
+        "cells": {
+          "analyseren": {
+            "correct": 14,
+            "total": 17
+          },
+          "adviseren": {
+            "correct": 3,
+            "total": 3
+          },
+          "ontwerpen": {
+            "correct": 7,
+            "total": 8
+          },
+          "realiseren": {
+            "correct": 4,
+            "total": 5
+          },
+          "manage_control": {
+            "correct": 7,
+            "total": 7
+          }
+        }
+      }
+    ]
+  },
+  {
+    "km": 3,
+    "totals": {
+      "analyseren": {
+        "correct": 0,
+        "total": 11
+      },
+      "adviseren": {
+        "correct": 0,
+        "total": 3
+      },
+      "ontwerpen": {
+        "correct": 0,
+        "total": 12
+      },
+      "realiseren": {
+        "correct": 0,
+        "total": 27
+      },
+      "manage_control": {
+        "correct": 0,
+        "total": 7
+      }
+    },
+    "subjects": [
+      {
+        "subject": "Gebruikersinteractie",
+        "cells": {
+          "analyseren": {
+            "correct": 0,
+            "total": 9
+          },
+          "adviseren": {
+            "correct": 0,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 0,
+            "total": 5
+          },
+          "realiseren": {
+            "correct": 0,
+            "total": 3
+          },
+          "manage_control": {
+            "correct": 0,
+            "total": 2
+          }
+        }
+      },
+      {
+        "subject": "Software",
+        "cells": {
+          "analyseren": {
+            "correct": 0,
+            "total": 2
+          },
+          "adviseren": {
+            "correct": 0,
+            "total": 2
+          },
+          "ontwerpen": {
+            "correct": 0,
+            "total": 7
+          },
+          "realiseren": {
+            "correct": 0,
+            "total": 24
+          },
+          "manage_control": {
+            "correct": 0,
+            "total": 5
+          }
+        }
+      }
+    ]
+  },
+  {
+    "km": 4,
+    "totals": {
+      "analyseren": {
+        "correct": 17,
+        "total": 22
+      },
+      "adviseren": {
+        "correct": 5,
+        "total": 7
+      },
+      "ontwerpen": {
+        "correct": 12,
+        "total": 20
+      },
+      "realiseren": {
+        "correct": 11,
+        "total": 18
+      },
+      "manage_control": {
+        "correct": 9,
+        "total": 13
+      }
+    },
+    "subjects": [
+      {
+        "subject": "Gebruikersinteractie",
+        "cells": {
+          "analyseren": {
+            "correct": 6,
+            "total": 9
+          },
+          "adviseren": {
+            "correct": 1,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 2,
+            "total": 4
+          },
+          "realiseren": {
+            "correct": 1,
+            "total": 2
+          },
+          "manage_control": {
+            "correct": 3,
+            "total": 4
+          }
+        }
+      },
+      {
+        "subject": "Software",
+        "cells": {
+          "analyseren": {
+            "correct": 1,
+            "total": 2
+          },
+          "adviseren": {
+            "correct": 1,
+            "total": 1
+          },
+          "ontwerpen": {
+            "correct": 4,
+            "total": 5
+          },
+          "realiseren": {
+            "correct": 6,
+            "total": 10
+          },
+          "manage_control": {
+            "correct": 1,
+            "total": 2
+          }
+        }
+      },
+      {
+        "subject": "Organisatieprocessen",
+        "cells": {
+          "analyseren": {
+            "correct": 10,
+            "total": 11
+          },
+          "adviseren": {
+            "correct": 3,
+            "total": 5
+          },
+          "ontwerpen": {
+            "correct": 6,
+            "total": 11
+          },
+          "realiseren": {
+            "correct": 4,
+            "total": 6
+          },
+          "manage_control": {
+            "correct": 5,
+            "total": 7
+          }
+        }
+      }
+    ]
+  }
+]

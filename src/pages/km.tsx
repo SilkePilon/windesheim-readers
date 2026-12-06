@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ClipboardCheck } from "lucide-react";
@@ -9,6 +9,10 @@ import { KmCards } from "@/components/km/km-cards";
 import { KmListen } from "@/components/km/km-listen";
 import { KmSummary } from "@/components/km/km-summary";
 import { KmLegend, KmTable } from "@/components/km/km-table";
+import { DpdDialog } from "@/components/km/dpd-dialog";
+import { DpdFooter } from "@/components/km/dpd-footer";
+import { DpdTable } from "@/components/km/dpd-table";
+import { Segmented } from "@/components/game/segmented";
 import { PracticePanel } from "@/components/km/practice-panel";
 import { useStartPractice } from "@/lib/km";
 import { useKm } from "@/lib/queries";
@@ -50,21 +54,55 @@ export default function KmPage() {
 function Oefentoets({ view }: { view: KmView }) {
   const { t } = useTranslation();
   const start = useStartPractice();
+  const [table, setTable] = useState<"practice" | "dpd">("practice");
+  const [linking, setLinking] = useState(false);
+  const dpd = table === "dpd" ? view.dpd : null;
+  const openDialog = () => setLinking(true);
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-8 xl:grid-cols-[minmax(0,1fr)_23rem]">
       <Card className="min-w-0 gap-3 px-3 py-4 sm:px-5 sm:py-5">
+        {view.dpd && (
+          <Segmented
+            label={t("km.dpd.view.label")}
+            value={table}
+            onChange={setTable}
+            // Columns sized to their labels on phones, so "Echte kennismetingen" fits.
+            className="max-sm:auto-cols-auto sm:max-w-md"
+            options={[
+              { value: "practice", label: t("km.dpd.view.practice") },
+              { value: "dpd", label: t("km.dpd.view.real") },
+            ]}
+          />
+        )}
         <div className="flex flex-col gap-1 px-1 sm:px-0">
-          <h2 className="font-heading text-lg font-semibold">{t("km.table.title")}</h2>
-          <p className="text-sm font-semibold text-muted-foreground">{t("km.table.hint")}</p>
+          <h2 className="font-heading text-lg font-semibold">{t(dpd ? "km.dpd.table.title" : "km.table.title")}</h2>
+          <p className="text-sm font-semibold text-muted-foreground">{t(dpd ? "km.dpd.table.hint" : "km.table.hint")}</p>
         </div>
-        <KmTable
-          readers={view.readers}
-          cells={view.cells}
-          onCell={(readerId, activity) => start({ kind: "cell", readerId, activity })}
-        />
-        <KmLegend className="px-1 sm:px-0" />
+        {dpd ? (
+          <>
+            {/* Keyed by the import, so a new import opens its newest Kennismeting again. */}
+            <DpdTable key={dpd.fetchedAt} kms={dpd.kms} />
+            <KmLegend className="px-1 sm:px-0" practice={false} />
+            <DpdFooter
+              className="px-1 sm:px-0"
+              fetchedAt={dpd.fetchedAt}
+              onRefetch={view.dpdImport ? openDialog : undefined}
+              onDeleted={() => setTable("practice")}
+            />
+          </>
+        ) : (
+          <>
+            <KmTable
+              readers={view.readers}
+              cells={view.cells}
+              onCell={(readerId, activity) => start({ kind: "cell", readerId, activity })}
+            />
+            <KmLegend className="px-1 sm:px-0" />
+          </>
+        )}
       </Card>
-      <PracticePanel view={view} onStart={start} />
+      <PracticePanel view={view} onStart={start} onLinkDpd={openDialog} />
+      <DpdDialog open={linking} onOpenChange={setLinking} dpdEmail={view.dpdEmail} onImported={() => setTable("dpd")} />
     </div>
   );
 }

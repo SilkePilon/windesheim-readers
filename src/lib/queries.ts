@@ -7,6 +7,8 @@ import type { BadgeStatus, KmView, Leaderboard, LessonAudio, LessonDetail, Me, R
 export const qk = {
   me: ["me"] as const,
   km: ["km"] as const,
+  /** Own root (not under `km`) so KM progress invalidations never reshuffle a deck mid-session. */
+  kmCards: (readerId: string, filter: string) => ["km-cards", readerId, filter] as const,
   readers: ["readers"] as const,
   lesson: (id: string) => ["lesson", id] as const,
   lessonAudio: (id: string) => ["lesson", id, "audio"] as const,

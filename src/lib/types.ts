@@ -320,3 +320,13 @@ export interface FeedbackList {
   repo: string;
   items: FeedbackRow[];
 }
+
+/** GET /km/cards: a flashcard of a KM reader with this user's known state. */
+export interface KmCard {
+  id: string;
+  readerId: string;
+  lessonCode: string;
+  front: string;
+  back: string;
+  known: boolean;
+}

@@ -481,8 +481,8 @@ export const learn = new Hono<AppEnv>()
     const next = scheduler.next(existing ? toCard(existing) : createEmptyCard(now), now, rating as Grade).card;
     await db
       .insert(schema.cardReview)
-      .values({ userId: u.id, flashcardId, lessonId: card.lessonId, ...fromCard(next) })
-      .onConflictDoUpdate({ target: [schema.cardReview.userId, schema.cardReview.flashcardId], set: fromCard(next) });
+      .values({ userId: u.id, flashcardId, lessonId: card.lessonId, ...fromCard(next), lastRating: rating })
+      .onConflictDoUpdate({ target: [schema.cardReview.userId, schema.cardReview.flashcardId], set: { ...fromCard(next), lastRating: rating } });
 
     const res = await award(u.id, XP.card[rating] ?? 1, "card", [
       { kind: "card_review" },

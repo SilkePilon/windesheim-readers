@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { activeKm, kmQuestionIds, kmView } from "../lib/km";
+import { activeKm, kmCards, kmQuestionIds, kmView } from "../lib/km";
 import { shuffle } from "../lib/answers";
 import { dayKey } from "../lib/time";
 import { limits } from "../limits";
@@ -17,6 +17,13 @@ type KmQ = { id: string; readerId: string; activity: Activity | null };
 export const km = new Hono<AppEnv>()
   .use(requireUser)
   .get("/km", async (c) => c.json(await kmView(c.get("user"))))
+
+  .get("/km/cards", async (c) => {
+    const active = activeKm();
+    if (!active) return c.json({ error: "NO_KM" }, 404);
+    const readerId = c.req.query("readerId") || undefined;
+    return c.json({ cards: kmCards(c.get("user"), active, { readerId, unknown: c.req.query("filter") === "unknown" }) });
+  })
 
   .post("/km/practice", limits.writes, async (c) => {
     const u = c.get("user");

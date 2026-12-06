@@ -1,5 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
+import { shuffle } from "./answers";
 import { daysBetween, dayKey, startOfDay } from "./time";
 import {
   ACTIVITY_NAME,
@@ -153,4 +154,33 @@ export async function kmView(user: User, now = new Date()): Promise<KmView> {
     totalQuestions,
     weak: { source: "practice", cells: weak },
   };
+}
+
+export interface KmCard {
+  id: string;
+  readerId: string;
+  lessonCode: string;
+  front: string;
+  back: string;
+  known: boolean;
+}
+
+/**
+ * Flashcards of the KM readers' ready lessons (same visibility as the questions), shuffled, max 200.
+ * Unknown = never reviewed or last rated 1 (Again); legacy reviews without a rating count as known.
+ */
+export function kmCards(user: User, km: { id: string }, opts: { readerId?: string; unknown?: boolean }, limit = 200): KmCard[] {
+  const admin = user.role === "admin";
+  const rows = db.all<Omit<KmCard, "known"> & { known: number }>(sql`
+    SELECT f.id AS id, kr.reader_id AS readerId, l.code AS lessonCode, f.front AS front, f.back AS back,
+      (cr.flashcard_id IS NOT NULL AND COALESCE(cr.last_rating, 0) != 1) AS known
+    FROM kennismeting_reader kr
+    JOIN reader r ON r.id = kr.reader_id ${admin ? sql`` : sql`AND r.published = 1`}
+    JOIN lesson l ON l.reader_id = r.id ${admin ? sql`` : sql`AND l.status = 'ready'`}
+    JOIN flashcard f ON f.lesson_id = l.id
+    LEFT JOIN card_review cr ON cr.flashcard_id = f.id AND cr.user_id = ${user.id}
+    WHERE kr.km_id = ${km.id}
+    ${opts.readerId ? sql`AND kr.reader_id = ${opts.readerId}` : sql``}`);
+  const cards = rows.map((r): KmCard => ({ ...r, known: !!r.known }));
+  return shuffle(opts.unknown ? cards.filter((c) => !c.known) : cards).slice(0, limit);
 }

@@ -4,6 +4,9 @@
 //   DPD_LINK=<magic link> bun scripts/dpd/record.ts --out <frames.json> [--html <dom.html>]
 //   bun scripts/dpd/record.ts --out <frames.json> --link-file <file> [--html <dom.html>]
 //
+// Name the files <name>.dpd-recording.json / .dpd-recording.html, or keep them
+// in scripts/dpd/: .gitignore keeps those out of commits.
+//
 // The magic link comes from $DPD_LINK or --link-file, never from argv text,
 // and is never printed. Only counts and the error kind are printed.
 //

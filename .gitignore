@@ -4,3 +4,10 @@ data
 .env
 *.log
 .superpowers/
+# Raw DPD recordings (scripts/dpd/record.ts) hold personal data: never commit them.
+# Redacted fixtures go to tests/fixtures/dpd/ on purpose.
+scripts/dpd/*.json
+scripts/dpd/*.html
+scripts/dpd/*.link
+*.dpd-recording.json
+*.dpd-recording.html

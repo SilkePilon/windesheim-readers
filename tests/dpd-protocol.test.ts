@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { decode, encode } from "@msgpack/msgpack";
 import { BlazorHub, decodeHubMessage, encodeInvocation, encodePing, encodeVarint, frame, HubError, splitFrames } from "../server/lib/dpd/msgpack-hub";
 import { decodeRenderBatch, EditType, FrameType } from "../server/lib/dpd/render-batch";
@@ -343,6 +343,43 @@ describe("BlazorHub", () => {
     }
   });
 
+  test("a WebSocket constructor that throws rejects connect, with no unhandled rejection later", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const Throwing = function () {
+        throw new Error("no sockets today");
+      } as unknown as typeof WebSocket;
+      const hub = new BlazorHub({ origin: "https://dpd.example", userAgent: "test", fetch: negotiate, WebSocket: Throwing });
+      expect((await rejection(hub.connect())).reason).toBe("network");
+      hub.close();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a handshake reply and a Close in one message reject connect and start no ping timer", async () => {
+    const both = (ws: FakeSocket) => {
+      const hello = new TextEncoder().encode("{}\u001e");
+      const close = frame(encode([7, "Connection closed with an error.", false]));
+      const msg = new Uint8Array(hello.length + close.length);
+      msg.set(hello, 0);
+      msg.set(close, hello.length);
+      ws.deliver(msg);
+    };
+    const { hub } = hubWith({ onMessage: (ws, data) => typeof data === "string" && both(ws) });
+    const intervals = spyOn(globalThis, "setInterval");
+    try {
+      expect((await rejection(hub.connect())).reason).toBe("protocol");
+      expect(intervals).not.toHaveBeenCalled();
+    } finally {
+      intervals.mockRestore();
+    }
+  });
+
   test("a socket that closes before the handshake rejects connect", async () => {
     const { hub } = hubWith({ onOpen: (ws) => ws.serverClose(1006), onMessage() {} });
     expect((await rejection(hub.connect())).reason).toBe("network");
@@ -363,7 +400,9 @@ describe("BlazorHub", () => {
     });
     await hub.connect();
     const err = await rejection(hub.invoke("StartCircuit"));
-    expect(err.message).toBe("bad batch");
+    // A fixed label; the handler's own error is only the cause.
+    expect(err.message).toBe("unreadable message from the server");
+    expect((err.cause as Error).message).toBe("bad batch");
     expect(sockets[0]!.readyState).toBe(3);
   });
 

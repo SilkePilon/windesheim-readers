@@ -32,6 +32,13 @@ export function kmRow(tr: DomNode): { km: number; collapsed: boolean } | null {
   return m ? { km: Number(m[2]), collapsed: m[1] === "►" } : null;
 }
 
+/** The subject name of a "↳ subject" row, or null. */
+function subjectOf(tr: DomNode): string | null {
+  const first = cellsOf(tr, "td")[0];
+  const m = first ? SUBJECT_ROW.exec(cleanText(first)) : null;
+  return m ? m[1]!.trim() : null;
+}
+
 function rowsOf(section: DomNode): DomNode[] {
   return elementChildren(section).filter((c) => c.tag === "tr");
 }
@@ -73,7 +80,8 @@ export function parseKmTable(dom: DomNode): DpdKm[] {
 
   const kms: DpdKm[] = [];
   let current: DpdKm | undefined;
-  for (const tr of rowsOf(tbody)) {
+  const rows = rowsOf(tbody);
+  for (const [i, tr] of rows.entries()) {
     const tds = cellsOf(tr, "td");
     const km = kmRow(tr);
     if (km) {
@@ -83,13 +91,18 @@ export function parseKmTable(dom: DomNode): DpdKm[] {
       kms.push(current);
       continue;
     }
-    const subject = tds[0] ? SUBJECT_ROW.exec(cleanText(tds[0])) : null;
+    const subject = subjectOf(tr);
     if (subject) {
       if (!current) throw changed("subject row before any Kennismeting row");
-      current.subjects.push({ subject: subject[1]!.trim(), cells: readCells(tds) });
+      current.subjects.push({ subject, cells: readCells(tds) });
       continue;
     }
-    if (current) break; // the datapunt rows ("Persoonlijk leiderschap - DP0.1 …") follow
+    if (current) {
+      // The datapunt rows ("Persoonlijk leiderschap - DP0.1 …") follow. Kennismeting or
+      // subject rows further down would mean the table is split, and we'd store part of it.
+      if (rows.slice(i + 1).some((r) => kmRow(r) || subjectOf(r))) throw changed("Kennismeting rows after other rows");
+      break;
+    }
     throw changed("unexpected row before the Kennismeting rows");
   }
   if (kms.length === 0) throw changed("no Kennismeting rows");

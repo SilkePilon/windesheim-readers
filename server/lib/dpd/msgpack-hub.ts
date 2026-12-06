@@ -137,11 +137,16 @@ export type FrameLog = (dir: "in" | "out", payload: Uint8Array | string) => void
  * protocol: DPD said something we don't understand, or closed with an error.
  */
 export class HubError extends Error {
+  /**
+   * `message` is always a fixed label of ours, never server text. `cause` may
+   * hold the original error for local debugging; never log or serialise it.
+   */
   constructor(
     readonly reason: "network" | "protocol",
     message: string,
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = "HubError";
   }
 }
@@ -218,9 +223,6 @@ export class BlazorHub {
     if (!neg.availableTransports?.some((t) => t.transport === "WebSockets")) throw new HubError("protocol", "negotiate: no WebSockets transport");
     if (this.ended !== undefined) throw this.ended ?? new HubError("network", "closed");
 
-    const handshake = new Promise<void>((resolve, reject) => {
-      this.onHandshake = (err) => (err ? reject(err) : resolve());
-    });
     const WS = this.opts.WebSocket ?? WebSocket;
     const url = `${this.opts.origin.replace(/^http/, "ws")}/_blazor?id=${encodeURIComponent(neg.connectionToken)}`;
     const wsHeaders: Record<string, string> = { "User-Agent": this.opts.userAgent, Origin: this.opts.origin };
@@ -229,8 +231,14 @@ export class BlazorHub {
       // Bun's WebSocket accepts { headers }; the DOM typing doesn't know it.
       this.ws = new (WS as unknown as new (u: string, o: unknown) => WebSocket)(url, { headers: wsHeaders });
     } catch {
-      throw new HubError("network", "websocket could not be opened");
+      const err = new HubError("network", "websocket could not be opened");
+      this.shutdown(err);
+      throw err;
     }
+    // Created only once the socket exists, so a failed constructor leaves no promise to reject.
+    const handshake = new Promise<void>((resolve, reject) => {
+      this.onHandshake = (err) => (err ? reject(err) : resolve());
+    });
     this.ws.binaryType = "arraybuffer";
     this.ws.onopen = () => {
       try {
@@ -246,11 +254,13 @@ export class BlazorHub {
       try {
         this.onMessage(ev.data);
       } catch (e) {
-        this.shutdown(e instanceof HubError ? e : new HubError("protocol", (e as Error).message));
+        this.shutdown(e instanceof HubError ? e : new HubError("protocol", "unreadable message from the server", e));
       }
     };
 
     await handshake;
+    // The handshake reply and a Close can arrive in one message: shutdown already ran.
+    if (this.ended !== undefined) throw this.ended ?? new HubError("network", "connection closed");
     this.pingTimer = setInterval(() => {
       try {
         this.sendRaw(encodePing());
@@ -275,7 +285,7 @@ export class BlazorHub {
       } catch {
         throw new HubError("protocol", "bad handshake reply");
       }
-      if (reply.error) throw new HubError("protocol", `handshake refused: ${String(reply.error).slice(0, 200)}`);
+      if (reply.error) throw new HubError("protocol", "handshake refused");
       const done = this.onHandshake;
       this.onHandshake = undefined;
       done();
@@ -302,14 +312,14 @@ export class BlazorHub {
         case MessageType.Completion: {
           const p = this.pending.get(msg.invocationId);
           this.pending.delete(msg.invocationId);
-          if (msg.error !== undefined) p?.reject(new HubError("protocol", `${p.target} failed: ${msg.error.slice(0, 200)}`));
+          if (msg.error !== undefined) p?.reject(new HubError("protocol", `${p.target} failed`));
           else p?.resolve(msg.result);
           break;
         }
         case MessageType.Close:
           this.shutdown(
             msg.error
-              ? new HubError("protocol", `server closed the connection: ${msg.error.slice(0, 200)}`)
+              ? new HubError("protocol", "server closed the connection with an error")
               : new HubError("network", "server closed the connection"),
           );
           return;

@@ -17,7 +17,8 @@ const START_PAGE = startPageFor(session);
 type Call = { method: string; url: string; cookie: string | null };
 
 interface FakeDpd {
-  magic?: () => Response | Promise<Response>;
+  magic?: (url: string) => Response | Promise<Response>;
+  logout?: () => Response | Promise<Response>;
   page?: () => Response | Promise<Response>;
   negotiate?: () => Response | Promise<Response>;
 }
@@ -30,12 +31,13 @@ function fakeFetch(o: FakeDpd = {}) {
     calls.push({ method, url, cookie: new Headers(init?.headers).get("cookie") });
     const path = url.slice(ORIGIN.length);
     if (path.startsWith("/auth/magic-login"))
-      return o.magic ? o.magic() : new Response(null, { status: 302, headers: { Location: "/", "Set-Cookie": `ap-auth=${COOKIE}; path=/; secure; httponly` } });
+      return o.magic ? o.magic(url) : new Response(null, { status: 302, headers: { Location: "/", "Set-Cookie": `ap-auth=${COOKIE}; path=/; secure; httponly` } });
     if (path === "/") return o.page ? o.page() : new Response(START_PAGE, { status: 200, headers: { "Content-Type": "text/html" } });
     if (path === "/_blazor/negotiate?negotiateVersion=1")
       return o.negotiate
         ? o.negotiate()
         : Response.json({ negotiateVersion: 1, connectionToken: CONN, availableTransports: [{ transport: "WebSockets", transferFormats: ["Text", "Binary"] }] });
+    if (path === "/auth/logout" && o.logout) return o.logout();
     if (path === "/auth/logout") return new Response(null, { status: 302, headers: { Location: "/auth/login", "Set-Cookie": "ap-auth=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/" } });
     return new Response("not found", { status: 404 });
   };
@@ -221,11 +223,72 @@ describe("fetchDpdResults", () => {
     expect((await failure(fetchDpdResults("https://evil.example/auth/magic-login?token=x", { fetch: http.fetch }))).kind).toBe("expired");
     expect(http.calls.length).toBe(0);
   });
+
+  test("same-origin redirects after the magic link are followed until ap-auth is set", async () => {
+    const http = fakeFetch({
+      magic: (url) =>
+        url.includes("step=2")
+          ? new Response(null, { status: 302, headers: { Location: "/", "Set-Cookie": `ap-auth=${COOKIE}; path=/` } })
+          : url.includes("step=1")
+            ? new Response(null, { status: 302, headers: { Location: `${ORIGIN}/auth/magic-login?step=2` } })
+            : new Response(null, { status: 302, headers: { Location: "/auth/magic-login?step=1" } }),
+    });
+    const kms = await fetchDpdResults(LINK, { fetch: http.fetch, WebSocket: fakeWebSocket(new ReplayServer(session)).WebSocket });
+    expect(kms.length).toBe(4);
+    expect(http.calls.slice(0, 4).map((c) => c.url.slice(ORIGIN.length).replace(TOKEN, "<token>"))).toEqual([
+      "/auth/magic-login?token=<token>",
+      "/auth/magic-login?step=1",
+      "/auth/magic-login?step=2",
+      "/",
+    ]);
+  });
+
+  test("a redirect to another origin is not followed: expired", async () => {
+    const http = fakeFetch({
+      magic: () => new Response(null, { status: 302, headers: { Location: "https://evil.example/collect", "Set-Cookie": "other=1" } }),
+    });
+    const calls: string[] = [];
+    const spy: typeof fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(String(input));
+      return http.fetch(input, init);
+    }) as typeof fetch;
+    expect((await failure(fetchDpdResults(LINK, { fetch: spy }))).kind).toBe("expired");
+    expect(calls.length).toBe(1);
+    expect(calls.some((c) => c.includes("evil.example"))).toBe(false);
+  });
+
+  test("an event that is never answered is unavailable once the step limit passes", async () => {
+    // Replays the recording but swallows the semester change.
+    const replay = new ReplayServer(session);
+    const server: FakeServer = {
+      onMessage(ws, data) {
+        if (typeof data !== "string" && splitFrames(data).frames.some((p) => (decode(p) as unknown[])[3] === "BeginInvokeDotNetFromJS")) return;
+        replay.onMessage(ws, data);
+      },
+    };
+    const http = fakeFetch();
+    const t0 = Date.now();
+    const err = await failure(fetchDpdResults(LINK, { fetch: http.fetch, WebSocket: fakeWebSocket(server).WebSocket, stepMs: 300, timeoutMs: 20_000 }));
+    expect(err.kind).toBe("unavailable");
+    expect(err.message).toContain("change event not answered in time");
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(http.calls.at(-1)!.url).toBe(`${ORIGIN}/auth/logout`);
+  });
+
+  test("the overall limit includes the logout: a hanging logout doesn't hold the result", async () => {
+    const http = fakeFetch({ logout: () => new Promise<Response>(() => {}) });
+    const t0 = Date.now();
+    const err = await failure(fetchDpdResults(LINK, { fetch: http.fetch, WebSocket: fakeWebSocket(scriptedServer(() => {}, "")).WebSocket, timeoutMs: 150 }));
+    expect(err.kind).toBe("unavailable");
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(http.calls.at(-1)!.url).toBe(`${ORIGIN}/auth/logout`);
+  });
 });
 
 describe("secrets never leak into errors or the console", () => {
   const EMAIL = "geheim.persoon@windesheim.nl";
-  const SECRETS = [TOKEN, "sekret1", COOKIE, CONN, EMAIL, "geheim.persoon"];
+  // SERVERTEXT stands for anything DPD itself says: it must not reach messages either.
+  const SECRETS = [TOKEN, "sekret1", COOKIE, CONN, EMAIL, "geheim.persoon", "SERVERTEXT"];
   const spies: ReturnType<typeof spyOn>[] = [];
 
   beforeEach(() => {
@@ -253,11 +316,13 @@ describe("secrets never leak into errors or the console", () => {
       await run(fakeFetch({ magic: () => Promise.reject(new TypeError(`Unable to connect to ${LINK}`)) }), replay()),
       await run(fakeFetch({ page: () => new Response(`error for ${COOKIE}`, { status: 500 }) }), replay()),
       await run(fakeFetch({ negotiate: () => Promise.reject(new TypeError(`failed ${ORIGIN}/_blazor?id=${CONN}`)) }), replay()),
-      await run(fakeFetch(), scriptedServer((ws, t) => t === "StartCircuit" && ws.deliver(serverFrame([7, "Connection closed with an error.", false])))),
-      await run(fakeFetch(), scriptedServer(() => {}, "{\"error\":\"Requested protocol 'blazorpack' is not available\"}\u001e")),
+      await run(fakeFetch(), scriptedServer((ws, t) => t === "StartCircuit" && ws.deliver(serverFrame([7, "SERVERTEXT closed with an error.", false])))),
+      await run(fakeFetch(), scriptedServer(() => {}, "{\"error\":\"SERVERTEXT protocol 'blazorpack' is not available\"}\u001e")),
+      await run(fakeFetch(), scriptedServer((ws, t) => t === "StartCircuit" && ws.deliver(serverFrame([3, {}, "0", 1, "SERVERTEXT exception in StartCircuit"])))),
+      await run(fakeFetch(), scriptedServer((ws, t) => t === "StartCircuit" && ws.deliver(serverFrame([1, {}, null, "JS.BeginInvokeJS", [2, "Blazor._internal.attachWebRendererInterop", "SERVERTEXT{not json", 3, 0], []])))),
       await run(fakeFetch(), scriptedServer(() => {}, ""), 100),
     ];
-    expect(errors.map((e) => e.kind)).toEqual(["expired", "unavailable", "unavailable", "unavailable", "changed", "changed", "unavailable"]);
+    expect(errors.map((e) => e.kind)).toEqual(["expired", "unavailable", "unavailable", "unavailable", "changed", "changed", "changed", "changed", "unavailable"]);
     assertClean(errors);
   });
 

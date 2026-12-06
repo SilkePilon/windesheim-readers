@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { decodeHubMessage } from "../server/lib/dpd/msgpack-hub";
 import { decodeRenderBatch } from "../server/lib/dpd/render-batch";
-import { BlazorDom, byTag, cleanText, find, walk, type DomNode } from "../server/lib/dpd/dom";
+import { BlazorDom, byTag, cleanText, find, node, walk, type DomNode } from "../server/lib/dpd/dom";
 import { DpdError, parseKmTable } from "../server/lib/dpd/index";
 import session from "./fixtures/dpd/session.json";
 
@@ -107,6 +107,19 @@ describe("parseKmTable", () => {
     const root = sessionDom();
     const table = find(root, (n) => n.tag === "table")!;
     table.parent!.children.splice(table.parent!.children.indexOf(table), 1);
+    expect(kind(() => parseKmTable(root))).toBe("changed");
+  });
+
+  test("Kennismeting rows after an interruption are a change, not silently dropped", () => {
+    const root = sessionDom();
+    const km4 = byTag(root, "tr").find((tr) => cleanText(tr).includes("Kennismeting 4"))!;
+    const other = node({ tag: "tr" });
+    const td = node({ tag: "td", parent: other });
+    td.children.push(node({ text: "Persoonlijk leiderschap - DP0.1", parent: td }));
+    other.children.push(td);
+    const siblings = km4.parent!.children;
+    siblings.splice(siblings.indexOf(km4), 0, other);
+    other.parent = km4.parent;
     expect(kind(() => parseKmTable(root))).toBe("changed");
   });
 

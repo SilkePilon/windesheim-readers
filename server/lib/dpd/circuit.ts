@@ -55,6 +55,9 @@ export function readComponents(html: string): { markers: ComponentMarker[]; stat
   return { markers, state };
 }
 
+/** Our own fixed labels only; never DPD's text. */
+const changed = (label: string) => new DpdError("changed", label);
+
 const isSpinning = (root: DomNode) => !!find(root, (n) => /\bspinner-border\b/.test(n.attrs.class ?? ""));
 
 export class Circuit {
@@ -69,6 +72,7 @@ export class Circuit {
   constructor(
     private hub: BlazorHub,
     signal: AbortSignal,
+    private stepMs = STEP_MS,
   ) {
     hub.onInvocation((m) => this.handle(m));
     void hub.closed.then((reason) => this.fail(reason ?? new HubError("network", "connection closed")));
@@ -87,7 +91,7 @@ export class Circuit {
     const a = m.args;
     switch (m.target) {
       case "JS.AttachComponent":
-        if (typeof a[0] !== "number") throw new Error("AttachComponent without a component id");
+        if (typeof a[0] !== "number") throw changed("AttachComponent without a component id");
         this.dom.attachRootComponent(a[0]);
         break;
       case "JS.BeginInvokeJS": {
@@ -99,13 +103,13 @@ export class Circuit {
       }
       case "JS.RenderBatch": {
         const [batchId, bytes] = a;
-        if (typeof batchId !== "number" || !(bytes instanceof Uint8Array)) throw new Error("malformed RenderBatch");
+        if (typeof batchId !== "number" || !(bytes instanceof Uint8Array)) throw changed("malformed RenderBatch");
         try {
           this.dom.applyBatch(decodeRenderBatch(bytes));
-        } catch (e) {
+        } catch {
           // Like blazor.web.js: report the failure; the server then ends the circuit.
           this.hub.send("OnRenderCompleted", batchId, "render batch could not be applied");
-          throw new Error(`render batch ${batchId}: ${(e as Error).message}`);
+          throw new DpdError("changed", "render batch could not be applied");
         }
         this.hub.send("OnRenderCompleted", batchId, null);
         break;
@@ -156,7 +160,7 @@ export class Circuit {
 
   async start(pageUri: string, markers: ComponentMarker[], state: string): Promise<void> {
     const circuitId = await this.hub.invoke<unknown>("StartCircuit", `${DPD_ORIGIN}/`, pageUri, "[]", state);
-    if (typeof circuitId !== "string" || !circuitId) throw new Error("StartCircuit returned no circuit");
+    if (typeof circuitId !== "string" || !circuitId) throw changed("StartCircuit returned no circuit");
     const operations = markers.map((marker, i) => ({ type: "add", ssrComponentId: i + 1, marker: { ...marker, uniqueId: i } }));
     this.hub.send("UpdateRootComponents", JSON.stringify({ batchId: 1, operations }), state);
   }
@@ -164,23 +168,23 @@ export class Circuit {
   /** Dispatches a DOM event and waits until the server has handled it. */
   private async dispatch(el: DomNode, eventName: string, eventArgs: object, fieldValue?: string): Promise<void> {
     const eventHandlerId = el.handlers[eventName];
-    if (!eventHandlerId) throw new Error(`element has no ${eventName} handler`);
-    if (this.dotNetObjectId === undefined) throw new Error("renderer interop object missing");
+    if (!eventHandlerId) throw changed(`element has no ${eventName} handler`);
+    if (this.dotNetObjectId === undefined) throw changed("renderer interop object missing");
     const callId = String(this.nextCallId++);
     const descriptor = { eventHandlerId, eventName, eventFieldInfo: fieldValue === undefined ? null : { componentId: el.owner, fieldValue } };
     this.hub.send("BeginInvokeDotNetFromJS", callId, null, "DispatchEventAsync", this.dotNetObjectId, JSON.stringify([descriptor, eventArgs]));
-    const result = await this.until(() => this.callResults.get(callId), STEP_MS);
+    const result = await this.until(() => this.callResults.get(callId), this.stepMs);
     if (!result) throw new DpdError("unavailable", `${eventName} event not answered in time`);
-    if (!result.ok) throw new Error(`${eventName} event was rejected`);
+    if (!result.ok) throw changed(`${eventName} event was rejected`);
     await this.settle();
   }
 
   /** Waits for `pred` after the initial render or an event; distinguishes slow from changed. */
   private async expect<T>(pred: () => T | undefined, what: string): Promise<T> {
-    const v = await this.until(pred, STEP_MS);
+    const v = await this.until(pred, this.stepMs);
     if (v) return v;
     if (isSpinning(this.dom.root)) throw new DpdError("unavailable", `still loading, no ${what}`);
-    throw new Error(`no ${what}`);
+    throw changed(`no ${what}`);
   }
 
   /** Picks the newest semester in the select and waits for the results table. */
@@ -189,12 +193,12 @@ export class Circuit {
     await this.expect(findSelect, "semester select");
     await this.settle();
     const select = findSelect();
-    if (!select) throw new Error("semester select disappeared");
+    if (!select) throw changed("semester select disappeared");
     const newest = findAll(select, (n) => n.tag === "option")
       .map((o) => o.attrs.value ?? "")
       .filter((v) => /^\d+$/.test(v) && v !== "0")
       .sort((x, y) => Number(y) - Number(x))[0];
-    if (!newest) throw new Error("no semester to choose");
+    if (!newest) throw changed("no semester to choose");
     // For change, DPD accepts exactly { value }.
     await this.dispatch(select, "change", { value: newest }, newest);
     await this.expect(() => find(this.dom.root, (n) => n.tag === "table"), "results table");
@@ -212,7 +216,7 @@ export class Circuit {
       const km = kmRow(row)!.km;
       done.add(km);
       const target = row.handlers.click ? row : find(row, (n) => !!n.handlers.click);
-      if (!target) throw new Error(`Kennismeting ${km} row has no click handler`);
+      if (!target) throw changed(`Kennismeting ${km} row has no click handler`);
       await this.dispatch(target, "click", CLICK_ARGS);
     }
   }

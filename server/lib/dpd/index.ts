@@ -27,6 +27,8 @@ export interface DpdDeps {
   timeoutMs?: number;
   /** Raw hub frames, for scripts/dpd/record.ts. They hold session data: never log them. */
   onFrame?: FrameLog;
+  /** How long one circuit step may take; default 15 s. Tests shorten it. */
+  stepMs?: number;
 }
 
 /** GET the magic link (following same-site redirects) until DPD sets ap-auth. */
@@ -53,17 +55,23 @@ async function logout(http: DpdHttpOptions): Promise<void> {
   }
 }
 
+/** Messages stay fixed labels: other errors' messages may carry DPD's text and are dropped. */
 function toDpdError(e: unknown): DpdError {
   if (e instanceof DpdError) return e;
-  if (e instanceof HubError) return new DpdError(e.reason === "network" ? "unavailable" : "changed", e.message);
-  // Anything else is our decoder or flow meeting a DOM or protocol it doesn't know.
-  return new DpdError("changed", e instanceof Error ? e.message : "unexpected failure");
+  if (e instanceof HubError) {
+    // A circuit handler's own DpdError travels through the hub as the cause.
+    if (e.cause instanceof DpdError) return e.cause;
+    return new DpdError(e.reason === "network" ? "unavailable" : "changed", e.message);
+  }
+  // Anything else is a decoder or the DOM meeting data it doesn't know.
+  return new DpdError("changed", "unexpected data from DPD");
 }
 
 /**
  * Signs in with a magic login link, opens the results page's circuit, picks the
  * newest semester, expands every Kennismeting and parses the table. Always
- * closes the circuit and logs out. Throws DpdError.
+ * closes the circuit and sends the logout (without waiting for its answer).
+ * Throws DpdError. Callers log only `kind`: never the message's cause, link or cookie.
  */
 export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise<DpdKm[]> {
   const magic = normalizeDpdLink(link);
@@ -96,7 +104,7 @@ export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise
       signal: abort.signal,
       onFrame: deps.onFrame,
     });
-    const circuit = new Circuit(hub, abort.signal);
+    const circuit = new Circuit(hub, abort.signal, deps.stepMs);
     await hub.connect();
     await circuit.start(`${DPD_ORIGIN}/`, markers, state);
     await circuit.chooseNewestSemester();
@@ -123,6 +131,7 @@ export async function fetchDpdResults(link: string, deps: DpdDeps = {}): Promise
     clearTimeout(timer);
     abort.abort();
     hub?.close();
-    if (http.jar.has("ap-auth")) await logout({ ...http, signal: undefined });
+    // Not awaited, so the overall limit holds; the request itself starts right here.
+    if (http.jar.has("ap-auth")) void logout({ ...http, signal: undefined });
   }
 }

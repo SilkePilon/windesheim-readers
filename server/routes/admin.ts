@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { LIMITS } from "../../shared/limits";
 import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, notInArray } from "drizzle-orm";
+import { z } from "zod";
 import { nanoid } from "nanoid";
 import { generateText } from "ai";
 import { mkdir, unlink } from "node:fs/promises";
@@ -19,6 +20,7 @@ import { synthesize, voiceSampleText } from "../ai/speech";
 import { adminEpisodeList, deleteEpisode, deleteReaderEpisodeFiles, queueReaderEpisodes, readyWeeks } from "../ai/episodes";
 import { voiceProblem, VOICES, voicesFor } from "../ai/voices";
 import { generateConceptMap, isConceptMapInFlight, readyLessons, startConceptMap } from "../ai/concept-map";
+import { startTagging, tagStatus } from "../ai/tag-questions";
 import { validateConceptMap } from "../../shared/concept-map";
 import { backfillBadges } from "../lib/badges";
 import * as input from "../lib/input";
@@ -375,6 +377,21 @@ export const admin = new Hono<AppEnv>()
     const set = { status: "ready" as const, error: null, data, editedAt: now, updatedAt: now };
     await db.insert(schema.conceptMap).values({ readerId: id, ...set }).onConflictDoUpdate({ target: schema.conceptMap.readerId, set });
     return c.json({ status: set.status, error: null, data, editedAt: now, updatedAt: now });
+  })
+
+  // ----- activity tags (Kennismeting) -----
+  .get("/readers/:id/tags", async (c) => {
+    const id = c.req.param("id");
+    if (!(await readerExists(id))) return c.json({ error: "NOT_FOUND" }, 404);
+    return c.json(await tagStatus(id));
+  })
+  /** Tag the untagged questions (`all: true` retags everything). Runs in the background. */
+  .post("/readers/:id/tags", limits.adminJobs, async (c) => {
+    const id = c.req.param("id");
+    const body = z.object({ all: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})));
+    if (!(await readerExists(id))) return c.json({ error: "NOT_FOUND" }, 404);
+    if (!startTagging(id, { all: body.all })) return c.json({ error: "ALREADY_RUNNING" }, 409);
+    return c.json({ ok: true }, 202);
   })
 
   // ----- lesson content editing -----

@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { admin } from "./routes/admin";
 import { learn } from "./routes/learn";
+import { km } from "./routes/km";
 import { readerLearn } from "./routes/reader-learn";
 import { adminFeedback, feedback } from "./routes/feedback";
 import { userFromHeaders } from "./middleware";
@@ -132,6 +133,7 @@ app.route("/api/feedback", feedback);
 app.route("/api/admin", admin);
 app.route("/api", readerLearn);
 app.route("/api", learn);
+app.route("/api", km);
 app.all("/api/*", (c) => c.json({ error: "NOT_FOUND" }, 404));
 
 // Link previews: dynamic battle invite images (the default card is the static public/og/*.png).

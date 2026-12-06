@@ -22,12 +22,8 @@ const QUIZ_TYPES = ["mc", "tf", "fill", "order"] as const;
 /** FSRS Review and Relearning: cards reviewed before, the only ones that can be pulled forward. */
 const REVIEWED_STATES = [2, 3];
 
-/** The reader when this user may see it: published, or any reader for admins. */
-export async function visibleReader(user: User, readerId: string): Promise<ReaderRow | null> {
-  const r = await db.query.reader.findFirst({ where: eq(schema.reader.id, readerId) });
-  if (!r || (!r.published && user.role !== "admin")) return null;
-  return r;
-}
+import { visibleReader } from "./visibility";
+export { visibleReader };
 
 /** Completed sessions today for this reader (drives the XP factor and the plan seed). */
 export async function sessionDay(userId: string, readerId: string, day = dayKey()) {

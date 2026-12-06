@@ -98,3 +98,31 @@ export function defaultDpdSubject(course: string | null, title: string): string 
   const c = course?.replace(/\s*BC\d+\s*$/, "").trim();
   return c || title;
 }
+
+export interface KmReader { readerId: string; title: string; subject: string; code: string; questions: number; current: boolean }
+/** One reader x activity; activity null = untagged. */
+export interface KmCell { readerId: string; activity: Activity | null; total: number; answered: number; correct: number }
+export interface DpdKm {
+  km: number;
+  totals: Record<Activity, { correct: number; total: number } | null>;
+  subjects: { subject: string; cells: Record<Activity, { correct: number; total: number } | null> }[];
+}
+export interface KmEpisodes {
+  readerId: string;
+  episodes: { week: number; title: string; durationSec: number; positionMs: number; listenMs: number; done: boolean }[];
+}
+export interface KmView {
+  km: null | { id: string; name: string; date: number; daysTo: number; past: boolean };
+  readers: KmReader[];
+  cells: KmCell[];
+  wrong: number;
+  practised: number;
+  lastCorrect: number;
+  totalQuestions: number;
+  weak: { source: "dpd" | "practice"; cells: { readerId: string; activity: Activity; label: string; count: number }[] };
+  dpd: null | { fetchedAt: number; kms: DpdKm[] };
+  dpdImport: boolean;
+  summaries: string[];
+  episodes: KmEpisodes[];
+  resume: null | { readerId: string; week: number };
+}

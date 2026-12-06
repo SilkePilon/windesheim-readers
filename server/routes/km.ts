@@ -39,7 +39,7 @@ export const km = new Hono<AppEnv>()
     let title = "";
     switch (body.kind) {
       case "proef": {
-        title = "Proef-KM";
+        title = "Proef kennismeting";
         const kr = db.select().from(schema.kennismetingReader).where(eq(schema.kennismetingReader.kmId, active.id)).all();
         for (const r of kr) picked.push(...shuffle(all.filter((q) => q.readerId === r.readerId)).slice(0, r.questions));
         break;

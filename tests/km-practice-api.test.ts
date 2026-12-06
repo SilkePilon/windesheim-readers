@@ -146,7 +146,7 @@ describe("POST /km/practice", () => {
   test("Proef-KM takes min(questions, available) per reader", async () => {
     const r = await practice("student", { kind: "proef" });
     // reader 0: min(5, 13) = 5; reader 1 hidden; reader 2 has none
-    expect(r.json.title).toBe("Proef-KM");
+    expect(r.json.title).toBe("Proef kennismeting");
     expect(r.json.questions.filter((q: any) => q.readerId === RS[0])).toHaveLength(5);
     expect(r.json.questions).toHaveLength(5);
     const a = await practice("admin", { kind: "proef" });

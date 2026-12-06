@@ -1,5 +1,7 @@
 import { adminKm } from "./routes/admin-km";
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { logger } from "hono/logger";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
@@ -42,14 +44,19 @@ if (!env.isProd) app.use("/api/*", logger());
 const gzip = env.httpCompress ? compress() : undefined;
 if (gzip) app.use("/api/*", gzip);
 
-app.onError((err, c) => {
+/** The answer to an error a route didn't handle. */
+export function onAppError(err: Error, c: Context): Response {
   // Issues are size-capped and never echo the input back.
   if (err instanceof ZodError) return c.json({ error: "VALIDATION", issues: publicIssues(err.issues) }, 400);
   // A body that isn't JSON at all.
   if (err instanceof SyntaxError && /JSON/i.test(err.message)) return c.json({ error: "VALIDATION", issues: [] }, 400);
-  console.error(err);
-  return c.json({ error: err.message || "INTERNAL" }, 500);
-});
+  if (err instanceof HTTPException) return err.getResponse();
+  // Anything else is a bug. Its message (a DB error lists the query's params) and the request's
+  // own path (ids, tokens) stay out of the log and the answer: only the error's name and the route.
+  console.error(`[error] ${err.name} at ${c.req.method} ${routePath(c)}`);
+  return c.json({ error: "INTERNAL" }, 500);
+}
+app.onError(onAppError);
 
 // Liveness/readiness probe for Docker and Kubernetes: also proves the database answers.
 app.get("/api/health", (c) => {

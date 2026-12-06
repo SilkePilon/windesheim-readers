@@ -89,6 +89,8 @@ function EpisodePlayer({ readerId, ep }: { readerId: string; ep: EpisodeMeta }) 
   const weekLabel = t("km.listen.episode.week", { week: ep.week });
   const { data: km } = useKm();
   const [ended, setEnded] = useState(false);
+  // The KM view carries resume points and progress: refresh it when leaving the player (not while playing).
+  useEffect(() => () => void qc.invalidateQueries({ queryKey: qk.km }), [qc]);
   const next = km?.episodes.find((e) => e.readerId === readerId)?.episodes.find((e) => e.week > ep.week);
   return (
     <div className="flex flex-col gap-4">

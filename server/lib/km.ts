@@ -1,8 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { shuffle } from "./answers";
-import { episodeTotalMs } from "./visibility";
-import { LISTENED_SHARE } from "../routes/learn";
+import { episodeTotalMs, LISTENED_SHARE } from "./visibility";
 import { daysBetween, dayKey, startOfDay } from "./time";
 import {
   ACTIVITY_NAME,

@@ -33,9 +33,9 @@ import { aiStubEnabled } from "../ai/speech";
 import { chapterPath, PUBLIC_AUDIO_COLUMNS, publicAudio } from "../ai/audio";
 import { serveChapter } from "../lib/audio-file";
 import * as input from "../lib/input";
+import { LISTENED_SHARE } from "../lib/visibility";
 
 /** Listening at least this share of the luisterles counts as having read the summary. */
-export const LISTENED_SHARE = 0.9;
 
 /** Today's quiz XP factor for this user and lesson (diminishing after 3 quizzes per day). */
 async function todayQuizFactor(userId: string, lessonId: string) {

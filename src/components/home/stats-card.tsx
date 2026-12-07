@@ -19,7 +19,7 @@ export function StatsCard({ stats: s, className }: { stats: Me["stats"]; classNa
           icon={<Flame className={cn("text-warning-shade dark:text-warning", s.activeToday && "fill-current")} />}
           value={s.streak}
         />
-        <Stat label={t("home.level")} icon={<Star className="text-primary" />} value={s.level} />
+        <Stat label={t("home.level")} icon={<Star className="fill-current text-primary" />} value={s.level} />
         <Stat
           label={t("home.xp")}
           icon={<Zap className="fill-current text-success-shade dark:text-success" />}

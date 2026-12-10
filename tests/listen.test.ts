@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   HeardTracker,
-  Slots,
   chapterStarts,
   countableEnd,
   episodeAudioSource,
@@ -89,28 +88,6 @@ describe("listen helpers", () => {
     expect(pickResume(20_000, { pos: 30_000, synced: true }, 60_000)).toBe(20_000); // server may be from another device
     expect(pickResume(0, { pos: 30_000, synced: true }, 60_000)).toBe(30_000);
     expect(pickResume(0, { pos: 59_000 }, 60_000)).toBe(0); // at the end: restart
-  });
-
-  test("Slots: preload, prime and swap", () => {
-    const s = new Slots();
-    expect(s.load(0, 2)).toBe(true);
-    s.activate(0);
-    expect(s.needsPrime()).toBe(false); // idle slot empty: nothing to prime yet
-    expect(s.nextToPreload(2, 6)).toBe(3);
-    expect(s.load(s.idle, 3)).toBe(true);
-    expect(s.needsPrime()).toBe(true);
-    s.primed[s.idle] = true;
-    expect(s.needsPrime()).toBe(false);
-    expect(s.nextToPreload(2, 6)).toBe(null); // already there
-    // Chapter end: the preloaded slot takes over, no reload.
-    expect(s.slotFor(3)).toEqual({ slot: 1, fresh: false });
-    s.activate(1);
-    expect(s.nextToPreload(3, 6)).toBe(4);
-    expect(s.load(s.idle, 4)).toBe(true); // new source in slot 0 → needs priming again
-    expect(s.needsPrime()).toBe(true);
-    // A jump to a chapter nobody holds loads it into the idle slot.
-    expect(s.slotFor(0)).toEqual({ slot: 0, fresh: true });
-    expect(s.nextToPreload(5, 6)).toBe(null); // last chapter
   });
 });
 

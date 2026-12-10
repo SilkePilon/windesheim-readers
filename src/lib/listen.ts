@@ -130,54 +130,6 @@ export function pickResume(serverMs: number, local: { pos: number; synced?: bool
   return resumeAt(ms, totalMs);
 }
 
-/**
- * The two alternating <audio> slots: which chapter each holds, which one plays, and whether
- * the idle one has been "primed" (played muted once) for its current source. iOS only lets
- * an element start without a tap after that, so every new source in the idle slot needs it.
- */
-export class Slots {
-  holds: [number, number] = [-1, -1];
-  primed: [boolean, boolean] = [false, false];
-  active: 0 | 1 = 0;
-
-  get idle(): 0 | 1 {
-    return this.active === 0 ? 1 : 0;
-  }
-
-  /** Put chapter `chapter` in `slot`. True when that is a new source (to be loaded and primed). */
-  load(slot: 0 | 1, chapter: number) {
-    if (this.holds[slot] === chapter) return false;
-    this.holds[slot] = chapter;
-    this.primed[slot] = false;
-    return true;
-  }
-
-  /** The slot holding `chapter`, else the idle slot after loading it there. */
-  slotFor(chapter: number): { slot: 0 | 1; fresh: boolean } {
-    const held = this.holds.indexOf(chapter);
-    if (held === 0 || held === 1) return { slot: held, fresh: false };
-    const slot = this.idle;
-    return { slot, fresh: this.load(slot, chapter) };
-  }
-
-  /** The chapter to preload into the idle slot after chapter `index` (null: none, or already there). */
-  nextToPreload(index: number, count: number) {
-    const next = index + 1;
-    return next < count && !this.holds.includes(next) ? next : null;
-  }
-
-  /** The idle slot holds a source that still needs priming. */
-  needsPrime() {
-    return this.holds[this.idle] >= 0 && !this.primed[this.idle];
-  }
-
-  activate(slot: 0 | 1) {
-    this.active = slot;
-    // A slot that starts playing after a tap (or a primed one) is unlocked for its source.
-    this.primed[slot] = true;
-  }
-}
-
 /** What the player plays: a luisterles or a weekly episode. Chapter numbers `n` are 1-based (as on the server). */
 export type AudioSource = {
   key: string;

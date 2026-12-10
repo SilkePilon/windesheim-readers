@@ -6,7 +6,6 @@ import {
   REPORT_EVERY_MS,
   SKIP_MS,
   SPEEDS,
-  Slots,
   chapterStarts,
   countableEnd,
   listenStorageKeys,
@@ -62,9 +61,14 @@ export interface ListenMeta {
 }
 
 /**
- * Plays an audio source (a luisterles or a weekly episode; memoize `source`): its chapters back-to-back on two alternating <audio> elements (the
- * next chapter is always loading in the idle one, so a chapter change has no gap), with
- * one timeline across chapters for the scrubber and skips.
+ * Plays an audio source (a luisterles or a weekly episode; memoize `source`): its chapters
+ * back-to-back on ONE <audio> element, with one timeline across chapters for the scrubber
+ * and skips. One element on purpose: a phone with the screen off (or another app in front)
+ * only lets the element that was already playing go on. Starting a second one there is
+ * refused or held back until the app is opened again, which stopped playback at a chapter
+ * end and later played two chapters at once. So a chapter end swaps `src` on the same
+ * element, right inside the `ended` handler. A second, never-played element only
+ * downloads the next chapter ahead (browser cache), so the swap is near-instant.
  *
  * - Resume: the server's `listenMs`, or the local copy when the server never got it.
  * - Progress: `POST source.progressUrl` every ~12 s while playing, on pause,
@@ -116,9 +120,13 @@ export function useListenPlayer(
 
   // Mutable playback state that event handlers read without re-subscribing.
   const r = useRef({
-    els: [] as HTMLAudioElement[],
-    slots: new Slots(),
+    el: null as HTMLAudioElement | null,
+    /** Only downloads the next chapter ahead; never plays. */
+    warm: null as HTMLAudioElement | null,
+    warmed: -1,
     index: init.first.index,
+    /** Where the current chapter should start once its metadata is in (iOS may ignore an early seek). */
+    pendingSeek: null as number | null,
     lastMedia: init.first.offsetMs,
     lastWall: 0,
     lastRender: 0,
@@ -139,10 +147,7 @@ export function useListenPlayer(
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
-  const absolute = useCallback(() => {
-    const el = s.els[s.slots.active];
-    return (starts[s.index] ?? 0) + (el ? el.currentTime * 1000 : 0);
-  }, [s, starts]);
+  const absolute = useCallback(() => (starts[s.index] ?? 0) + (s.el ? s.el.currentTime * 1000 : 0), [s, starts]);
 
   const saveLocal = useCallback(
     (pos: number, synced = false) =>
@@ -185,7 +190,7 @@ export function useListenPlayer(
     [absolute, s, saveLocal, total],
   );
 
-  /** Restart heard counting from the active element's current time (after any jump or seek). */
+  /** Restart heard counting from the element's current time (after any jump or seek). */
   const resetTick = useCallback(
     (mediaMs: number) => {
       s.lastMedia = mediaMs;
@@ -194,14 +199,14 @@ export function useListenPlayer(
     [s],
   );
 
-  /** Advance the heard tracker and (throttled) the shown position from the active element. */
+  /** Advance the heard tracker and (throttled) the shown position from the element. */
   const tick = useCallback(
     (force = false) => {
-      const el = s.els[s.slots.active];
+      const el = s.el;
       if (!el) return;
       const now = el.currentTime * 1000;
       const wall = performance.now();
-      if (el.seeking) {
+      if (el.seeking || s.pendingSeek !== null) {
         resetTick(now);
       } else {
         if (!el.paused || el.ended) s.tracker.add(s.index, s.lastMedia, countableEnd(s.lastMedia, now, wall - s.lastWall, s.rate));
@@ -210,80 +215,71 @@ export function useListenPlayer(
       }
       if (force || wall - s.lastRender >= RENDER_EVERY_MS) {
         s.lastRender = wall;
-        setPosition((starts[s.index] ?? 0) + now);
+        setPosition((starts[s.index] ?? 0) + (s.pendingSeek ?? now));
       }
     },
     [resetTick, s, starts],
   );
 
-  /** Play the idle element muted for a moment so iOS lets it start later without a tap. */
-  const primeIdle = useCallback(() => {
-    if (!s.touched || !s.slots.needsPrime()) return;
-    const slot = s.slots.idle;
-    const el = s.els[slot];
-    if (!el?.src) return;
-    s.slots.primed[slot] = true;
-    el.muted = true;
-    void el
-      .play()
-      .then(() => {
-        // It may have become the active slot meanwhile: then it should keep playing.
-        if (s.slots.active !== slot) {
-          el.pause();
-          el.currentTime = 0;
-        }
-      })
-      .catch(() => {
-        s.slots.primed[slot] = false;
-      })
-      .finally(() => {
-        el.muted = false;
+  /** Start (or keep) the element playing. A play cut short by a chapter swap (AbortError) is not a failure. */
+  const startPlayback = useCallback(
+    (el: HTMLAudioElement) => {
+      void el.play().catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        setPlaying(false);
+        if (!(e instanceof DOMException && e.name === "NotAllowedError")) setFailed(true);
       });
-  }, [s]);
-
-  const loadInto = useCallback(
-    (slot: 0 | 1, chapter: number) => {
-      const el = s.els[slot]!;
-      el.preload = "auto";
-      el.src = chapters[chapter]!.url;
-      el.playbackRate = s.rate;
     },
-    [chapters, s],
+    [],
   );
 
-  const preloadNext = useCallback(() => {
-    const next = s.slots.nextToPreload(s.index, count);
-    if (next !== null && s.slots.load(s.slots.idle, next)) loadInto(s.slots.idle, next);
-    primeIdle();
-  }, [count, loadInto, primeIdle, s]);
+  /** Download the chapter after the current one into the browser cache (once the current one is in). */
+  const warmNext = useCallback(() => {
+    const next = s.index + 1;
+    if (!s.touched || !s.warm || next >= count || s.warmed === next) return;
+    s.warmed = next;
+    s.warm.src = chapters[next]!.url;
+  }, [chapters, count, s]);
 
-  /** Switch to chapter `i` at `offsetMs`; keeps playing if it was playing. */
+  /** Put chapter `i` in the element at `offsetMs` (playback state is the caller's). */
+  const loadChapter = useCallback(
+    (i: number, offsetMs: number) => {
+      const el = s.el!;
+      s.index = i;
+      setIndex(i);
+      el.preload = "auto";
+      // A new src resets playbackRate to defaultPlaybackRate.
+      el.defaultPlaybackRate = s.rate;
+      el.src = chapters[i]!.url;
+      el.playbackRate = s.rate;
+      // Before metadata this is the "default playback start position"; loadedmetadata makes sure.
+      el.currentTime = offsetMs / 1000;
+      s.pendingSeek = offsetMs > 0 ? offsetMs : null;
+      resetTick(offsetMs);
+    },
+    [chapters, resetTick, s],
+  );
+
+  /** Switch to chapter `i` at `offsetMs`; plays when `resume`. */
   const jump = useCallback(
     (i: number, offsetMs: number, resume: boolean) => {
-      if (i !== s.index) {
-        s.els[s.slots.active]!.pause();
-        const { slot, fresh } = s.slots.slotFor(i);
-        if (fresh) loadInto(slot, i);
-        s.slots.activate(slot);
-        s.index = i;
-        setIndex(i);
+      const el = s.el;
+      if (!el) return;
+      if (i !== s.index) loadChapter(i, offsetMs);
+      else {
+        el.currentTime = offsetMs / 1000;
+        resetTick(offsetMs);
       }
-      const el = s.els[s.slots.active]!;
-      el.muted = false;
-      el.playbackRate = s.rate;
-      el.currentTime = offsetMs / 1000;
-      resetTick(offsetMs);
       s.lastRender = performance.now();
       setPosition((starts[i] ?? 0) + offsetMs);
-      if (resume) void el.play().catch(() => setPlaying(false));
-      preloadNext();
+      if (resume) startPlayback(el);
     },
-    [loadInto, preloadNext, resetTick, s, starts],
+    [loadChapter, resetTick, s, startPlayback, starts],
   );
 
   const seekTo = useCallback(
     (ms: number) => {
-      const el = s.els[s.slots.active];
+      const el = s.el;
       if (!el) return;
       const { index: i, offsetMs } = locate(durations, Math.max(0, Math.min(total, ms)));
       s.touched = true;
@@ -294,38 +290,33 @@ export function useListenPlayer(
   );
 
   const play = useCallback(() => {
-    const el = s.els[s.slots.active];
+    const el = s.el;
     if (!el) return;
     setFailed(false);
     s.touched = true;
-    // After a load error: reload the chapter where it was.
     if (el.error) {
-      const src = el.src;
-      el.src = src;
-      el.load();
-      el.playbackRate = s.rate;
-      el.currentTime = s.lastMedia / 1000;
+      // After a load error: reload the chapter where it was.
+      loadChapter(s.index, s.lastMedia);
+    } else if (s.index === count - 1 && el.ended) {
+      // Finished: start over.
+      jump(0, 0, false);
     }
-    // Finished: start over.
-    if (s.index === count - 1 && el.ended) jump(0, 0, false);
-    const cur = s.els[s.slots.active]!;
-    resetTick(cur.currentTime * 1000);
-    void cur.play().catch((e: unknown) => {
-      setPlaying(false);
-      if (!(e instanceof DOMException && e.name === "NotAllowedError")) setFailed(true);
-    });
-    // Inside the tap: warm up the preloaded next chapter.
-    primeIdle();
-  }, [count, jump, primeIdle, resetTick, s]);
+    resetTick(s.pendingSeek ?? el.currentTime * 1000);
+    startPlayback(el);
+    warmNext();
+  }, [count, jump, loadChapter, resetTick, s, startPlayback, warmNext]);
 
-  const pause = useCallback(() => s.els[s.slots.active]?.pause(), [s]);
-  const toggle = useCallback(() => (s.els[s.slots.active]?.paused ? play() : pause()), [pause, play, s]);
+  const pause = useCallback(() => s.el?.pause(), [s]);
+  const toggle = useCallback(() => (s.el?.paused ? play() : pause()), [pause, play, s]);
   const skip = useCallback((delta: number) => seekTo(absolute() + delta), [absolute, seekTo]);
   const goChapter = useCallback((i: number) => seekTo(starts[Math.max(0, Math.min(count - 1, i))] ?? 0), [count, seekTo, starts]);
   const setRate = useCallback(
     (v: Speed) => {
       s.rate = v;
-      for (const el of s.els) el.playbackRate = v;
+      if (s.el) {
+        s.el.defaultPlaybackRate = v;
+        s.el.playbackRate = v;
+      }
       setRateState(v);
       storageSet(RATE_KEY, String(v));
     },
@@ -336,91 +327,92 @@ export function useListenPlayer(
   tickRef.current = tick;
   const reportRef = useRef(report);
   reportRef.current = report;
-  const jumpRef = useRef(jump);
-  jumpRef.current = jump;
-  const preloadRef = useRef(preloadNext);
-  preloadRef.current = preloadNext;
+  const loadRef = useRef(loadChapter);
+  loadRef.current = loadChapter;
+  const startRef = useRef(startPlayback);
+  startRef.current = startPlayback;
+  const warmRef = useRef(warmNext);
+  warmRef.current = warmNext;
   const resetTickRef = useRef(resetTick);
   resetTickRef.current = resetTick;
 
-  // Build the two elements once per audio version (the player is keyed by it).
+  // Build the element once per audio version (the player is keyed by it).
   useEffect(() => {
-    const chapters = chaptersRef.current;
-    const els = [new Audio(), new Audio()];
-    s.els = els;
-    s.slots = new Slots();
-    s.index = init.first.index;
-    s.slots.load(0, init.first.index);
-    s.slots.activate(0);
-    const el0 = els[0]!;
-    el0.preload = "auto";
-    el0.src = chapters[init.first.index]!.url;
-    el0.playbackRate = s.rate;
-    // Before metadata this is the "default playback start position", applied on load.
-    el0.currentTime = init.first.offsetMs / 1000;
-    resetTickRef.current(init.first.offsetMs);
+    const el = new Audio();
+    const warm = new Audio();
+    warm.preload = "auto";
+    warm.muted = true;
+    s.el = el;
+    s.warm = warm;
+    s.warmed = -1;
+    loadRef.current(init.first.index, init.first.offsetMs);
 
-    const cleanups = els.map((el, slot) => {
-      const isActive = () => s.slots.active === slot;
-      const on = <K extends keyof HTMLMediaElementEventMap>(type: K, fn: () => void) => {
-        el.addEventListener(type, fn);
-        return () => el.removeEventListener(type, fn);
-      };
-      const offs = [
-        on("play", () => isActive() && !el.muted && setPlaying(true)),
-        on("playing", () => isActive() && setBuffering(false)),
-        on("waiting", () => isActive() && setBuffering(true)),
-        on("timeupdate", () => isActive() && tickRef.current()),
-        // A native seek (e.g. a browser control) is not playback: restart counting after it.
-        on("seeked", () => isActive() && resetTickRef.current(el.currentTime * 1000)),
-        on("pause", () => {
-          // A chapter that ends also fires "pause"; "ended" takes over from there.
-          if (!isActive() || el.ended || el.muted) return;
-          setPlaying(false);
-          tickRef.current(true);
+    const on = <K extends keyof HTMLMediaElementEventMap>(type: K, fn: () => void) => {
+      el.addEventListener(type, fn);
+      return () => el.removeEventListener(type, fn);
+    };
+    const offs = [
+      on("play", () => setPlaying(true)),
+      on("playing", () => setBuffering(false)),
+      on("waiting", () => setBuffering(true)),
+      on("timeupdate", () => tickRef.current()),
+      on("loadedmetadata", () => {
+        const want = s.pendingSeek;
+        s.pendingSeek = null;
+        if (want !== null && Math.abs(el.currentTime * 1000 - want) > 250) el.currentTime = want / 1000;
+        resetTickRef.current(el.currentTime * 1000);
+      }),
+      // The current chapter is in: fetch the next one ahead.
+      on("canplaythrough", () => warmRef.current()),
+      // A native seek (e.g. a browser control) is not playback: restart counting after it.
+      on("seeked", () => resetTickRef.current(el.currentTime * 1000)),
+      on("pause", () => {
+        // A chapter that ends also fires "pause"; "ended" takes over from there.
+        if (el.ended) return;
+        setPlaying(false);
+        tickRef.current(true);
+        reportRef.current();
+      }),
+      on("ended", () => {
+        tickRef.current(true);
+        const next = s.index + 1;
+        if (next < count) {
           reportRef.current();
-        }),
-        on("ended", () => {
-          if (!isActive()) return;
-          tickRef.current(true);
-          const next = s.index + 1;
-          if (next < chapters.length) {
-            reportRef.current();
-            jumpRef.current(next, 0, true);
-          } else {
-            setPlaying(false);
-            setPosition(total);
-            reportRef.current();
-            onEndedRef.current?.();
-          }
-        }),
-        on("error", () => {
-          if (!isActive()) return;
+          // Same element, synchronously in "ended": the only way a phone keeps going in the background.
+          loadRef.current(next, 0);
+          setPosition(starts[next] ?? 0);
+          startRef.current(el);
+        } else {
           setPlaying(false);
-          setBuffering(false);
-          setFailed(true);
-        }),
-      ];
-      return () => offs.forEach((off) => off());
-    });
-    // The next chapter starts loading right away, so the first chapter change has no gap.
-    preloadRef.current();
+          setPosition(total);
+          reportRef.current();
+          onEndedRef.current?.();
+        }
+      }),
+      on("error", () => {
+        setPlaying(false);
+        setBuffering(false);
+        setFailed(true);
+      }),
+    ];
     return () => {
-      // Leaving the view: last report before the elements go.
+      // Leaving the view: last report before the element goes.
       if (s.touched) {
         tickRef.current(true);
         reportRef.current(true);
       }
-      cleanups.forEach((c) => c());
-      for (const el of els) {
-        el.pause();
-        el.removeAttribute("src");
-        el.load();
+      offs.forEach((off) => off());
+      for (const a of [el, warm]) {
+        a.pause();
+        a.removeAttribute("src");
+        a.load();
       }
+      s.el = null;
+      s.warm = null;
     };
     // Rebuilt only for new audio (the player is keyed by version anyway); a refetch with the
     // same urls must not restart playback.
-  }, [version, init, s, total]);
+  }, [version, init, s, total, count, starts]);
 
   // Smooth scrubber while visible (timeupdate alone is ~4 Hz; it keeps going when hidden).
   useEffect(() => {

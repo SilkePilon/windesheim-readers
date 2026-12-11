@@ -78,6 +78,13 @@ export const limits = {
 
   /** Battle websocket upgrades per IP. */
   battleUpgrade: rateLimit({ name: "battle-ws", rules: [{ limit: 30, windowMs: MINUTE }], key: ipKey }),
+  /**
+   * Discord Activity websocket upgrades per IP. Activity traffic comes through Discord's proxy,
+   * which hides the players' IPs, so every Activity player shares a few proxy IPs: this is a
+   * flood backstop only. Each connection still needs a signed token, and creating and joining
+   * rooms is limited per player (BATTLE_LIMITS).
+   */
+  activityUpgrade: rateLimit({ name: "activity-ws", rules: [{ limit: 600, windowMs: MINUTE }], key: ipKey }),
 
   /** Link-preview images (/og/battle/*) per IP: crawlers fetch a few, and it slows code guessing. */
   og: rateLimit({ name: "og", rules: [{ limit: 60, windowMs: MINUTE }], key: ipKey }),

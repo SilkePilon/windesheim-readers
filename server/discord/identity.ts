@@ -41,7 +41,8 @@ export function linkedUser(discordId: string) {
 export function identify(u: DiscordUserLike): Identity {
   const row = linkedUser(u.id);
   if (row) {
-    const name = displayName(row.user);
+    // Students hidden from the leaderboard show under their Discord name on public boards.
+    const name = row.user.showOnLeaderboard ? displayName(row.user) : discordName(u);
     const isAdmin = row.user.role === "admin";
     return { discordId: u.id, userId: row.user.id, name, isAdmin, locale: row.user.locale ?? null, participant: { id: row.user.id, name, guest: false, isAdmin } };
   }

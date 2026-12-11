@@ -138,7 +138,10 @@ export async function startBot(): Promise<Status> {
   });
   client = c;
 
+  // A restart while this client was still logging in replaced it: it must not touch the state.
+  const mine = () => client === c;
   c.once(Events.ClientReady, async (ready) => {
+    if (!mine()) return void c.destroy().catch(() => {});
     retries = 0;
     setClient(ready);
     set({ state: "online", readyAt: Date.now(), user: { id: ready.user.id, tag: ready.user.tag, avatar: ready.user.displayAvatarURL({ size: 64 }) } });
@@ -166,10 +169,10 @@ export async function startBot(): Promise<Status> {
     markGuildInactive(g.id);
     logEvent("guild_leave", { guildId: g.id });
   });
-  c.on(Events.ShardDisconnect, () => set({ state: "reconnecting" }));
-  c.on(Events.ShardReconnecting, () => set({ state: "reconnecting" }));
-  c.on(Events.ShardResume, () => set({ state: "online" }));
-  c.on(Events.ShardReady, () => client === c && c.isReady() && set({ state: "online" }));
+  c.on(Events.ShardDisconnect, () => mine() && set({ state: "reconnecting" }));
+  c.on(Events.ShardReconnecting, () => mine() && set({ state: "reconnecting" }));
+  c.on(Events.ShardResume, () => mine() && set({ state: "online" }));
+  c.on(Events.ShardReady, () => mine() && c.isReady() && set({ state: "online" }));
   c.on(Events.Error, (err) => recordError("client", err));
   c.on(Events.ShardError, (err) => recordError("gateway", err));
 
@@ -179,14 +182,15 @@ export async function startBot(): Promise<Status> {
     if (cfg.clientId && tokenApp && tokenApp !== cfg.clientId) throw Object.assign(new Error("Token belongs to another application"), { code: "TokenInvalid" });
     await c.login(cfg.token);
   } catch (err) {
-    recordError("login", err);
-    client = null;
-    setClient(null);
     try {
       await c.destroy();
     } catch {
       /* not connected */
     }
+    if (!mine()) return status; // stopped or replaced meanwhile
+    recordError("login", err);
+    client = null;
+    setClient(null);
     if (isFatalLoginError(err)) set({ state: "error", error: "INVALID_TOKEN" });
     else {
       set({ state: "error", error: "CONNECT_FAILED" });

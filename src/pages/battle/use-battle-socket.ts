@@ -66,7 +66,18 @@ export interface EndMsg {
 const toLocal = (endsAt: number, serverNow: unknown) =>
   typeof serverNow === "number" ? endsAt - (serverNow - Date.now()) : endsAt;
 
-export function useBattleSocket() {
+export interface BattleSocketOptions {
+  /** Websocket path (default the site's /api/battle/ws). */
+  path?: string;
+  /** Sent first on every (re)connect, before queued messages: the Activity's auth. */
+  hello?: () => unknown;
+  /** Messages this hook doesn't handle itself (e.g. the Activity's "hello" and "setup"). */
+  onOther?: (msg: { t: string } & Record<string, unknown>) => void;
+}
+
+export function useBattleSocket(options: BattleSocketOptions = {}) {
+  const opts = useRef(options);
+  opts.current = options;
   const wsRef = useRef<WebSocket | null>(null);
   const queue = useRef<string[]>([]);
   const [connected, setConnected] = useState(false);
@@ -100,10 +111,12 @@ export function useBattleSocket() {
 
   const connect = useCallback(() => {
     if (wsRef.current && wsRef.current.readyState <= 1) return wsRef.current;
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/battle/ws`);
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${opts.current.path ?? "/api/battle/ws"}`);
     wsRef.current = ws;
     ws.onopen = () => {
       setConnected(true);
+      const hello = opts.current.hello?.();
+      if (hello) ws.send(JSON.stringify(hello));
       for (const m of queue.current.splice(0)) ws.send(m);
     };
     // A replaced socket (leave, or StrictMode's dev remount) must not flip the state.
@@ -152,6 +165,8 @@ export function useBattleSocket() {
         case "error":
           setError(msg.error);
           break;
+        default:
+          opts.current.onOther?.(msg);
       }
     };
     return ws;
@@ -194,7 +209,10 @@ export function useBattleSocket() {
     [],
   );
 
-  return { connected, room, countdown, question, reveal, end, progress, answeredIndex, error, send, leave };
+  /** Open the socket without sending anything (the Activity authenticates in `hello`). */
+  const open = useCallback(() => void connect(), [connect]);
+
+  return { connected, room, countdown, question, reveal, end, progress, answeredIndex, error, send, leave, open };
 }
 
 export type BattleSocket = ReturnType<typeof useBattleSocket>;

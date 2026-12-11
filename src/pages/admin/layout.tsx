@@ -12,12 +12,14 @@ const TABS = [
   { key: "settings", to: "/admin/settings" },
   { key: "users", to: "/admin/users" },
   { key: "feedback", to: "/admin/feedback" },
+  { key: "discord", to: "/admin/discord" },
 ] as const;
 
 function activeTab(pathname: string) {
   if (pathname.startsWith("/admin/settings")) return "settings";
   if (pathname.startsWith("/admin/users")) return "users";
   if (pathname.startsWith("/admin/feedback")) return "feedback";
+  if (pathname.startsWith("/admin/discord")) return "discord";
   // Readers, a reader's structure and the lesson editor all live under "Readers".
   return "readers";
 }
@@ -32,7 +34,7 @@ export function AdminActions({ children }: { children: ReactNode }) {
 
 /**
  * Shell for every admin route: the "Beheer" title with segmented tabs (Readers /
- * AI-instellingen / Gebruikers / Feedback, with the new-report count) and an actions slot. Calm variant: denser 14px text.
+ * AI-instellingen / Gebruikers / Feedback / Discord, with the new-report count) and an actions slot. Calm variant: denser 14px text.
  */
 export function AdminLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -51,7 +53,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </div>
         <nav
           aria-label={t("admin.title")}
-          className="order-3 flex w-full gap-1 rounded-xl bg-track p-[3px] md:order-2 md:grid md:w-auto md:auto-cols-fr md:grid-flow-col"
+          className="order-3 flex w-full gap-1 overflow-x-auto rounded-xl bg-track p-[3px] [scrollbar-width:none] md:order-2 md:grid md:w-auto md:auto-cols-fr md:grid-flow-col"
         >
           {TABS.map((tab) => {
             const on = tab.key === active;

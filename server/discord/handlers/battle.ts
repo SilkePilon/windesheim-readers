@@ -69,6 +69,7 @@ interface DiscordBattle {
   seconds: BattleSettings["questionSeconds"];
   voiceChannelId: string | null;
   voice: GuildVoice | null;
+  offVoice: () => void;
   speak: boolean;
   board: BoardState;
   lastEdit: number;
@@ -238,7 +239,7 @@ function scheduleEdit(b: DiscordBattle, urgent = false) {
   }
   const wait = Math.max(0, MIN_EDIT_GAP_MS - (Date.now() - b.lastEdit));
   b.editTimer = setTimeout(() => {
-    b.editing = (b.editing ?? Promise.resolve()).then(() => pushEdit(b));
+    b.editing = (b.editing ?? Promise.resolve()).then(() => pushEdit(b)).catch((err) => recordError("battle board edit", err));
   }, urgent ? Math.min(wait, 400) : wait);
 }
 
@@ -258,7 +259,7 @@ function prepareSpeech(b: DiscordBattle) {
   const total = getRoom(b.code)?.snapshot().total as number | undefined;
   for (let i = 0; i < (total ?? 0); i++) {
     const t = spokenText(b, i);
-    if (t) b.spoken.set(i, speech(t, b.loc));
+    if (t) b.spoken.set(i, speech(t, b.loc).catch((err) => (recordError("battle speech", err), null)));
   }
 }
 
@@ -328,7 +329,7 @@ function onRoomEvent(b: DiscordBattle, msg: BattleEvent) {
       break;
     case "end":
       st.end = msg as unknown as BoardState["end"];
-      void finish(b);
+      void finish(b).catch((err) => recordError("battle finish", err));
       break;
     case "closed":
       st.closed = true;
@@ -368,7 +369,8 @@ function cleanup(b: DiscordBattle) {
   b.unsubscribe();
   for (const t of b.hurryTimers.splice(0)) clearTimeout(t);
   void setVoiceStatus(b.voiceChannelId, null);
-  b.voice?.destroy();
+  b.offVoice();
+  b.voice?.release();
   b.voice = null;
 }
 
@@ -430,6 +432,7 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
     seconds: input.seconds,
     voiceChannelId: settingsG.voice ? input.voiceChannelId : null,
     voice: null,
+    offVoice: () => {},
     speak: settingsG.speak && (await ttsAvailable()),
     board: { room: snapshot },
     lastEdit: 0,
@@ -464,8 +467,14 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
 
   if (b.voiceChannelId && guild) {
     const v = await GuildVoice.join(guild, b.voiceChannelId, "battle");
-    if (v) {
+    if (v && battles.get(b.code) !== b) v.release(); // stopped while joining
+    else if (v) {
       b.voice = v;
+      // Kicked or disconnected: play on without sound.
+      b.offVoice = v.onDestroy(() => {
+        b.voice = null;
+        for (const t of b.hurryTimers.splice(0)) clearTimeout(t);
+      });
       v.sfx("join");
       if (b.speak) prepareSpeech(b);
       void setVoiceStatus(b.voiceChannelId, c.battle.statusLobby);

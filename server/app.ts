@@ -138,7 +138,7 @@ app.get(
 // Discord Activity (game window inside a call): signed-token auth, then the battle protocol.
 app.get(
   "/api/discord/activity/ws",
-  limits.battleUpgrade,
+  limits.activityUpgrade,
   upgradeWebSocket(() => {
     const conn = activityConnection();
     return {

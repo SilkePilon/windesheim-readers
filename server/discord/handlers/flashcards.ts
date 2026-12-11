@@ -167,7 +167,13 @@ export async function onCardsButton(i: ButtonInteraction, ctx: Ctx, args: string
   }
   if (action === "rate" && s.flipped) {
     const rating = Number(b) as 1 | 2 | 3 | 4;
+    // Claim this card before any await: a double click must not rate it (and pay XP) twice.
     const item = s.cards[s.index]!;
+    const last = s.index + 1 >= s.cards.length;
+    s.flipped = false;
+    s.reviewed++;
+    if (last) sessions.delete(a!);
+    else s.index++;
     if (ctx.me.userId && [1, 2, 3, 4].includes(rating)) {
       const uid = ctx.me.userId;
       const now = new Date();
@@ -184,14 +190,7 @@ export async function onCardsButton(i: ButtonInteraction, ctx: Ctx, args: string
       const res = await award(uid, XP.card[rating] ?? 1, "card", [{ kind: "card_review" }, { kind: "card_lesson", lessonId: item.lessonId }]);
       s.xp += res.gained;
     }
-    s.reviewed++;
-    s.flipped = false;
-    if (s.index + 1 >= s.cards.length) {
-      sessions.delete(a!);
-      return i.update(v2edit(doneView(s, ctx)));
-    }
-    s.index++;
-    return i.update(v2edit(view(a!, s, ctx)));
+    return i.update(v2edit(last ? doneView(s, ctx) : view(a!, s, ctx)));
   }
   return i.deferUpdate();
 }

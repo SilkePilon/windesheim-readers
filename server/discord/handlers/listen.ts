@@ -67,6 +67,12 @@ interface ListenSession {
   checkpoint: Checkpoint | null;
   aloneSince: number | null;
   watch: ReturnType<typeof setInterval>;
+  /** Unsubscribes from the voice's destroy notice. */
+  offVoice: () => void;
+  /** Set once end() ran; `ended` resolves then. */
+  over: boolean;
+  ended: Promise<void>;
+  markEnded: () => void;
 }
 
 const sessions = new Map<string, ListenSession>();
@@ -227,9 +233,18 @@ async function runCheckpoint(s: ListenSession) {
   const c = copy(s.loc);
   const token = Date.now().toString(36);
   const cp: Checkpoint = { token, questionId: q.id, message: null, answers: new Map(), done: () => {} };
+  const endsAt = Date.now() + CHECKPOINT_SECONDS * 1000;
+  // Wait for the time, or until everyone in the channel answered (or stop/next/prev). Set up
+  // first, so those take effect while the question is still being posted or spoken.
+  const waited = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, CHECKPOINT_SECONDS * 1000);
+    cp.done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
   s.checkpoint = cp;
   void updatePanel(s);
-  const endsAt = Date.now() + CHECKPOINT_SECONDS * 1000;
   const d = q.data;
   const options = d.type === "mc" ? d.options.map((o, i) => `${ANSWER_MARK[i]} **${LETTERS[i]}** ${md(o)}`).join("\n") : "";
   const buttons =
@@ -248,22 +263,22 @@ async function runCheckpoint(s: ListenSession) {
     if (channel?.isSendable()) cp.message = await channel.send(v2([box]));
   } catch (err) {
     recordError("checkpoint post", err);
+  }
+  if (!cp.message) {
+    cp.done();
     s.checkpoint = null;
     return;
   }
   s.voice.sfx("checkpoint", "now");
   if (s.speak) {
-    const spoken = await speech(`${q.prompt} ${d.type === "mc" ? d.options.map((o, i) => `${LETTERS[i]}: ${o}.`).join(" ") : ""}`, s.loc);
-    if (spoken && s.checkpoint === cp && !s.stopped) s.voice.mp3(spoken);
+    const said = `${q.prompt} ${d.type === "mc" ? d.options.map((o, i) => `${LETTERS[i]}: ${o}.`).join(" ") : ""}`;
+    void speech(said, s.loc)
+      .then((spoken) => {
+        if (spoken && s.checkpoint === cp && !s.stopped) s.voice.mp3(spoken);
+      })
+      .catch((err) => recordError("checkpoint speech", err));
   }
-  // Wait for the time, or until everyone in the channel answered.
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, Math.max(0, endsAt - Date.now()));
-    cp.done = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-  });
+  await waited;
   s.voice.stop();
   // Reveal and award.
   const correctIds = [...cp.answers].filter(([, v]) => checkAnswer(q.data, v)).map(([id]) => id);
@@ -321,17 +336,23 @@ async function run(s: ListenSession) {
 }
 
 async function end(s: ListenSession) {
-  if (sessions.get(s.guildId) !== s) return;
-  sessions.delete(s.guildId);
+  if (s.over) return;
+  s.over = true;
+  if (sessions.get(s.guildId) === s) sessions.delete(s.guildId);
   clearInterval(s.watch);
+  s.offVoice();
   s.checkpoint?.done();
-  await updatePanel(s);
-  void setVoiceStatus(s.voiceChannelId, null);
-  if (s.finished) {
-    s.voice.sfx("fanfare", "now");
-    await s.voice.idle();
+  try {
+    await updatePanel(s);
+    void setVoiceStatus(s.voiceChannelId, null);
+    if (s.finished && s.voice.alive) {
+      s.voice.sfx("fanfare", "now");
+      await s.voice.idle();
+    }
+  } finally {
+    s.voice.release();
+    s.markEnded();
   }
-  s.voice.destroy();
   logEvent("listen_end", { guildId: s.guildId, detail: { source: s.source.key, finished: s.finished, chapter: s.index + 1 } });
 }
 
@@ -371,9 +392,15 @@ export async function startListen(input: StartListenInput): Promise<{ ok: true }
   const guild = getClient()?.guilds.cache.get(input.guildId);
   if (!guild) return { ok: false, error: c.common.botOffline };
   const existing = sessions.get(input.guildId);
-  if (existing) stop(existing);
+  if (existing) {
+    // Let the old session wind down and let go of the voice first (it shares it otherwise).
+    stop(existing);
+    await Promise.race([existing.ended, Bun.sleep(5_000)]);
+  }
   const voice = await GuildVoice.join(guild, input.voiceChannelId, "listen");
   if (!voice) return { ok: false, error: c.common.voiceBusy };
+  let markEnded = () => {};
+  const ended = new Promise<void>((r) => (markEnded = r));
   const s: ListenSession = {
     guildId: input.guildId,
     voiceChannelId: input.voiceChannelId,
@@ -399,7 +426,13 @@ export async function startListen(input: StartListenInput): Promise<{ ok: true }
       else if (s.aloneSince === null) s.aloneSince = Date.now();
       else if (Date.now() - s.aloneSince > 60_000) stop(s);
     }, 15_000),
+    offVoice: () => {},
+    over: false,
+    ended,
+    markEnded,
   };
+  // Kicked or disconnected: stop, rather than "play" the rest into nothing.
+  s.offVoice = voice.onDestroy(() => stop(s));
   sessions.set(input.guildId, s);
   try {
     if (input.interaction) {

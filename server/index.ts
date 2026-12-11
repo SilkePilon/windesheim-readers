@@ -8,6 +8,7 @@ import { sweepFeedbackScreenshots } from "./lib/feedback-store";
 import { DAY } from "./lib/rate-limit";
 import { app } from "./app";
 import { bootBot, stopBot } from "./discord/bot";
+import { recordError } from "./discord/events";
 
 runMigrations();
 await recoverInterruptedJobs();
@@ -30,6 +31,13 @@ if (process.env.NODE_ENV !== "test") {
 
 // The Discord bot runs in this process when it's enabled (Admin → Discord). It never throws.
 bootBot();
+
+// Backstop: a stray rejected promise (say, a Discord reply that failed after its handler
+// returned) must not take the whole site down. Bun would otherwise exit on it.
+process.on("unhandledRejection", (reason) => {
+  console.error("[unhandledRejection]", reason);
+  recordError("unhandled rejection", reason);
+});
 
 // As PID 1 in a container nothing stops the process on SIGTERM unless we handle it.
 // The bot gets a moment to leave voice channels and close its gateway session.

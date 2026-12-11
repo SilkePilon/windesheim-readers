@@ -91,11 +91,12 @@ async function adminView() {
     invite: cfg.clientId ? inviteUrl(cfg.clientId) : null,
     activity: {
       ready: !!cfg.clientId && cfg.hasClientSecret,
+      // Discord tries mappings in order (not longest prefix first): "/" must come last.
       urlMappings: [
-        { prefix: "/", target: `${host}/activity` },
         { prefix: "/api", target: `${host}/api` },
         { prefix: "/assets", target: `${host}/assets` },
         { prefix: "/brand", target: `${host}/brand` },
+        { prefix: "/", target: `${host}/activity` },
       ],
     },
     tts: await ttsAvailable(),
@@ -120,6 +121,17 @@ async function adminView() {
     errors: recentErrors(),
   };
 }
+
+/** The server (bot online) and, if given, channels that really belong to it. */
+function liveGuild(id: string, ...channelIds: (string | null | undefined)[]) {
+  const g = getClient()?.guilds.cache.get(id);
+  if (!g) return { error: "BOT_OFFLINE" as const, status: 409 as const };
+  if (channelIds.some((ch) => ch && !g.channels.cache.has(ch))) return { error: "BAD_CHANNEL" as const, status: 400 as const };
+  return { guild: g };
+}
+
+/** Only the bot's own battles are driven from here (not someone's battle on the site). */
+const isDiscordBattle = (code: string) => liveBattles().some((b) => b.code === code);
 
 export const adminDiscord = new Hono<AppEnv>()
   .use(requireUser, requireAdmin)
@@ -164,14 +176,16 @@ export const adminDiscord = new Hono<AppEnv>()
 
   .get("/guilds/:id/sources", (c) => {
     const id = c.req.param("id");
+    if (!guildRow(id)) return c.json({ error: "NOT_FOUND" }, 404);
     return c.json(listenOptions(id, copy(guildSettings(id).locale), "", 200));
   })
 
   /** Start a battle in a server from the site; the admin hosts (doesn't play). */
   .post("/guilds/:id/battle", async (c) => {
     const id = c.req.param("id");
-    if (!getClient()?.guilds.cache.has(id)) return c.json({ error: "BOT_OFFLINE" }, 409);
     const body = battleBody.parse(await c.req.json());
+    const g = liveGuild(id, body.textChannelId, body.voiceChannelId);
+    if ("error" in g) return c.json({ error: g.error }, g.status);
     const scope = lessonsInScope(id, { readerId: body.readerId });
     const lessonIds = body.lessonIds?.length ? body.lessonIds.filter((l) => scope.some((s) => s.id === l)) : scope.map((l) => l.id);
     if (!lessonIds.length) return c.json({ error: "NO_LESSONS" }, 400);
@@ -192,8 +206,9 @@ export const adminDiscord = new Hono<AppEnv>()
 
   .post("/guilds/:id/listen", async (c) => {
     const id = c.req.param("id");
-    if (!getClient()?.guilds.cache.has(id)) return c.json({ error: "BOT_OFFLINE" }, 409);
     const body = listenBody.parse(await c.req.json());
+    const g = liveGuild(id, body.voiceChannelId, body.textChannelId);
+    if ("error" in g) return c.json({ error: g.error }, g.status);
     const res = await startListen({
       guildId: id,
       voiceChannelId: body.voiceChannelId,
@@ -215,11 +230,15 @@ export const adminDiscord = new Hono<AppEnv>()
   })
 
   .post("/battles/:code/start", (c) => {
-    startRoom(c.req.param("code"));
+    const code = c.req.param("code");
+    if (!isDiscordBattle(code)) return c.json({ error: "NOT_FOUND" }, 404);
+    startRoom(code);
     return c.json({ ok: true });
   })
   .post("/battles/:code/stop", (c) => {
-    endRoom(c.req.param("code"), "host");
+    const code = c.req.param("code");
+    if (!isDiscordBattle(code)) return c.json({ error: "NOT_FOUND" }, 404);
+    endRoom(code, "host");
     return c.json({ ok: true });
   });
 
@@ -264,10 +283,14 @@ export const meDiscord = new Hono<AppEnv>()
 
 // ---------- Activity ----------
 
-const tokenLimiter = new RateLimiter([{ limit: 20, windowMs: 10 * 60_000 }]);
+// Per IP, but Activity requests arrive through Discord's proxy (it hides players' IPs), so a
+// whole class shares a bucket: a flood backstop. Discord's single-use OAuth codes are the gate.
+const tokenLimiter = new RateLimiter([{ limit: 600, windowMs: 10 * 60_000 }]);
 const bearer = (c: Context) => verifyActivityToken((c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, ""));
 
 export const activityApi = new Hono()
+  /** Public: what the Activity needs before it can authorize (no secrets). */
+  .get("/config", (c) => c.json({ clientId: getDiscordConfig().clientId ?? null, siteUrl: env.appUrl.replace(/\/$/, ""), dev: !env.isProd }))
   .post("/token", async (c) => {
     const wait = limited(tokenLimiter, clientIp(c));
     if (wait) return tooMany(c, wait);

@@ -25,6 +25,8 @@ const AdminLessonPage = lazy(() => import("@/pages/admin/lesson"));
 const AdminSettingsPage = lazy(() => import("@/pages/admin/settings"));
 const AdminUsersPage = lazy(() => import("@/pages/admin/users"));
 const AdminFeedbackPage = lazy(() => import("@/pages/admin/feedback"));
+const AdminDiscordPage = lazy(() => import("@/pages/admin/discord"));
+const DiscordLinkPage = lazy(() => import("@/pages/discord-link"));
 // Dev-only art gallery; the import is dropped from production builds.
 const DevWorldPage = import.meta.env.DEV ? lazy(() => import("@/pages/dev-world")) : null;
 
@@ -32,7 +34,8 @@ function RequireAuth({ children, admin }: { children: ReactNode; admin?: boolean
   const { data: me, isLoading } = useMe();
   const location = useLocation();
   if (isLoading) return <PageSpinner />;
-  if (!me) return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  // `from` keeps the query too (e.g. /discord/link?code=…), so login can bring you back.
+  if (!me) return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
   if (admin && me.user.role !== "admin") return <Navigate to="/" replace />;
   return <>{children}</>;
 }
@@ -108,6 +111,7 @@ export function App() {
           <Route path="reader/:id/episode/:week" element={<EpisodeRedirect />} />
           <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="discord/link" element={<DiscordLinkPage />} />
           <Route
             path="admin/*"
             element={
@@ -121,6 +125,7 @@ export function App() {
                       <Route path="settings" element={<AdminSettingsPage />} />
                       <Route path="users" element={<AdminUsersPage />} />
                       <Route path="feedback" element={<AdminFeedbackPage />} />
+                      <Route path="discord" element={<AdminDiscordPage />} />
                     </Routes>
                   </Suspense>
                 </AdminLayout>

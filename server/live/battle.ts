@@ -107,10 +107,14 @@ function newCode() {
   }
 }
 
-// Clean up abandoned rooms.
+// Clean up abandoned rooms. Listeners (the Discord bot) get "closed" so they leave voice too.
 setInterval(() => {
   const cutoff = Date.now() - 1000 * 60 * 60;
-  for (const [, r] of rooms) if (r.lastActivity < cutoff) closeRoom(r);
+  for (const [, r] of rooms)
+    if (r.lastActivity < cutoff) {
+      if (r.state !== "ended") broadcast(r, { t: "closed", reason: "idle" });
+      closeRoom(r);
+    }
 }, 60_000).unref?.();
 
 function closeRoom(r: Room) {

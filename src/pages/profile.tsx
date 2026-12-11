@@ -24,6 +24,7 @@ import { useBadges, useInvalidateProgress, useMe } from "@/lib/queries";
 import { levelTitleIndex } from "@shared/game";
 import { BADGE_CATEGORIES, BADGE_LIST, BADGES } from "@shared/badges";
 import { BadgeCell, BadgeCellSkeleton } from "@/components/game/badge-tile";
+import { DiscordCard } from "@/components/discord-card";
 import { useEntrance } from "@/lib/motion";
 import { resetFeedback } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
@@ -82,6 +83,7 @@ export default function ProfilePage() {
       {/* Badges take the full width (more tiles per row from md up); settings follow. */}
       <div>
         <BadgeSection />
+        <DiscordCard />
 
         <Card className="mt-8 gap-0 py-1">
           <NicknameRow current={me.user.nickname ?? ""} placeholder={me.user.name} onSave={(v) => patch({ nickname: v || null })} />

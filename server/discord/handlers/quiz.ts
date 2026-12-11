@@ -181,11 +181,11 @@ export async function startQuiz(i: ChatInputCommandInteraction | ButtonInteracti
 function ownSession(i: ButtonInteraction | ModalSubmitInteraction, ctx: Ctx, sid: string) {
   const s = sessions.get(sid);
   if (!s) {
-    void i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.expired))], { ephemeral: true }));
+    void i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.expired))], { ephemeral: true })).catch(() => {});
     return null;
   }
   if (s.discordId !== ctx.me.discordId) {
-    void i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.notYours))], { ephemeral: true }));
+    void i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.notYours))], { ephemeral: true })).catch(() => {});
     return null;
   }
   return s;

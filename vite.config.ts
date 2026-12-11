@@ -24,6 +24,22 @@ const devLinkPreviewMeta = (): Plugin => ({
   },
 });
 
+/**
+ * The Discord Activity page (activity/index.html) runs inside Discord's iframe on another
+ * origin: no service worker there (the PWA plugin injects its registration into every page).
+ */
+const activityWithoutServiceWorker = (): Plugin => ({
+  name: "wr-activity-no-sw",
+  enforce: "post",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, ctx) {
+      if (!ctx.filename.replaceAll("\\", "/").includes("/activity/")) return html;
+      return html.replace(/<script[^>]*registerSW[^>]*><\/script>/g, "").replace(/<link rel="manifest"[^>]*>/g, "");
+    },
+  },
+});
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   plugins: [
@@ -43,7 +59,7 @@ export default defineConfig({
         // logo-email.png is email-only; og/* are link-preview images for crawlers.
         globIgnores: ["**/*-ext-*.woff2", "brand/logo-email.png", "og/**"],
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/activity/],
         cleanupOutdatedCaches: true,
         // "script-defer" registration doesn't turn these on by itself: without them a new
         // build waits until every tab / the installed app is closed. main.tsx reloads once
@@ -54,6 +70,7 @@ export default defineConfig({
         runtimeCaching: [{ urlPattern: ({ url }) => url.pathname.startsWith("/api/"), handler: "NetworkOnly" }],
       },
     }),
+    activityWithoutServiceWorker(),
     // After the PWA plugin: .br/.gz copies of the build (sw.js included) for server/static.ts.
     precompress(),
   ],
@@ -70,5 +87,9 @@ export default defineConfig({
       "/og/battle": { target: process.env.API_URL ?? "http://localhost:3000" },
     },
   },
-  build: { outDir: "dist" },
+  build: {
+    outDir: "dist",
+    // Two pages: the site, and the Discord Activity (game window inside a call).
+    rollupOptions: { input: { main: path.resolve(__dirname, "index.html"), activity: path.resolve(__dirname, "activity/index.html") } },
+  },
 });

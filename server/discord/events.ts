@@ -55,7 +55,7 @@ export function pruneEvents(now = Date.now()) {
 }
 
 export function recentEvents(limit = 50) {
-  return db.select().from(schema.discordEvent).orderBy(desc(schema.discordEvent.id)).limit(limit).all();
+  return db.select().from(schema.discordEvent).orderBy(desc(schema.discordEvent.createdAt), desc(schema.discordEvent.id)).limit(limit).all();
 }
 
 /** Counts per kind per guild over the last `days` days, and per day for a chart. */

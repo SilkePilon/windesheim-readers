@@ -59,6 +59,7 @@ export function Lobby({
   onKick,
   onSettings,
   settingsNotice,
+  siteUrl,
 }: {
   room: RoomMsg;
   meId?: string;
@@ -69,10 +70,12 @@ export function Lobby({
   onSettings: (patch: Partial<BattleSettings>) => void;
   /** Shown in the host's settings card (e.g. a rejected change). */
   settingsNotice?: ReactNode;
+  /** Origin of the site for the share link (the Discord Activity runs on another origin). */
+  siteUrl?: string;
 }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const link = `${location.origin}/battle/${room.code}`;
+  const link = `${siteUrl ?? location.origin}/battle/${room.code}`;
 
   useEffect(() => {
     if (!copied) return;

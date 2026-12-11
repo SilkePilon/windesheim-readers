@@ -32,6 +32,12 @@ An admin uploads a reader PDF. The AI splits it into one lesson per paragraph an
   - **Summary**: a short AI exam summary per subject.
   - **Listening**: the weekly audio episodes of all readers in one place, with resume.
   - **DPD import**: fetch your real kennismeting results from the Datapuntendashboard ([dpd.hbo-ict.org](https://dpd.hbo-ict.org)). DPD mails you a login link; you paste it in, and the server signs in to DPD once, reads the Kennismeting rows of the newest semester and signs out. The link, DPD's session cookie and the session itself are used once in memory and never stored or logged; only the scores are saved, and you can delete them. They show as "Echte kennismetingen" next to the practice table and drive "Zwakke punten".
+- **Discord bot**: the same readers, inside a class's Discord server. Students link their account with `/link` (a one-time code they confirm on the site), so XP, streaks and badges count; anyone else plays as a guest without XP. Each person sees the bot in their own language.
+  - **Quiz Battle in a call** (`/battle`): a live board in the channel with answer buttons, a timer, reveals and a podium card. In a voice channel the bot joins with sound effects and reads each question aloud.
+  - **Listening together** (`/listen`): the bot plays a Luisterles or a weekly episode in the voice channel, with a control panel (pause, chapters, stop) and short checkpoint questions in between.
+  - **Game window** (`/play`): a Discord Activity, the battle as a full screen game inside the call, in the site's look.
+  - **Solo practice**: `/quiz`, `/flashcards` (FSRS for linked students), `/lesson`, `/kennismeting`, `/profile` (an image card) and `/leaderboard`. These also work in DMs once a student adds the bot to their own account.
+  - **Daily question** (`/daily`): one question a day in a chosen channel, with a daily streak.
 - **Link previews**: links pasted in Discord, WhatsApp, Slack, Teams or iMessage show a themed card. A battle link shows a live invite with the room code, host, lesson, player count, status and settings (never player names), rendered on the server with satori and resvg.
 
 **For admins**
@@ -40,6 +46,8 @@ An admin uploads a reader PDF. The AI splits it into one lesson per paragraph an
 - **Publishing and users**: publish and unpublish readers, and promote users to admin.
 - **Kennismetingen** (under **Admin → AI settings**): plan each kennismeting with a name, date and the readers in it, the number of questions per reader, their order and the subject name in DPD. Students practise for the next one. New questions get an HBO-i activity tag from the AI; on a reader's admin page a one-off "tag questions" job tags the questions of older readers, and the exam summary for the Summary tab is generated.
 - **DPD import on/off**: the "DPD-import aan" switch next to the kennismetingen turns the DPD import off for everyone at once (for example when DPD changes); earlier imported scores stay visible and can still be deleted. When DPD's page no longer looks as expected, the import stops and the admins get one bug report an hour in the feedback inbox.
+
+- **Discord** (**Admin → Discord**): bot token and on/off, status and invite link, a setup checklist, per-server settings (readers, language, daily question, voice and checkpoints), starting a battle or listening session from the site, live sessions, usage stats and recent errors.
 
 **Sign-in** is by email magic link only. It is limited to the configured domains: by default `@windesheim.nl` and `@student.windesheim.nl`.
 
@@ -89,11 +97,14 @@ All configuration is through environment variables.
 | `EMAIL_LIMIT_DAILY` | | `100` | Same, per rolling 24 hours (Resend's free tier is 100 a day). |
 | `GITHUB_REPO` | | `SilkePilon/windesheim-readers` | `owner/name` of the GitHub repo that feedback reports are drafted as issues on (the admin opens a prefilled "new issue" page; no token needed). |
 | `HTTP_COMPRESS` | | `true` | gzip API and page responses in the server. Set to `false` when a proxy in front (such as Cloudflare) already compresses. Built JS/CSS files are pre-compressed at build time either way. |
+| `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | | | Optional fallback for the Discord bot. Values entered under **Admin → Discord** take precedence (stored encrypted, like the AI keys). See [Discord bot](#discord-bot). |
 | `GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | | | Optional fallback AI keys. Keys entered under **Admin → AI settings** take precedence. |
 
 The container keeps everything under **`/app/data`**. Mount a volume there, or you lose your data when the container is replaced.
 
 **Outbound calls.** Besides the AI providers and Resend, the server calls `https://dpd.hbo-ict.org` (HTTPS and a WebSocket) for the DPD import, only when a student asks for a login link or pastes one. Allow that host in your egress rules, or turn the import off under **Admin → AI settings** ("DPD-import aan").
+
+**Discord.** When the bot is on, the server keeps a gateway WebSocket open to `discord.com`, calls `discord.com/api`, and for voice sends UDP to Discord's voice servers. Allow those, or leave the bot off.
 
 ### Rate limits
 
@@ -224,6 +235,25 @@ If the image is private, add an `imagePullSecret` for `ghcr.io`.
 3. Go to **Admin → Readers** and upload a reader PDF. Check the lesson split, then generate the content.
 4. Optionally press **Genereer audio** to generate the Luisterles audio lessons. Each lesson costs one script call plus about 6 minutes of text-to-speech on your key.
 5. Publish the reader. Students can now sign in.
+
+### Discord bot
+
+The bot runs inside the same process; there is nothing extra to deploy. Voice works without FFmpeg or native modules (MP3 is decoded in WebAssembly, Opus by `opusscript`), and voice is end-to-end encrypted (DAVE).
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application.
+   - **Bot**: reset and copy the token. No privileged intents are needed.
+   - **OAuth2**: copy the client secret, and add a redirect URL (any, for example `https://127.0.0.1`; the Activity does not use it but Discord requires one).
+   - **Installation**: enable *Guild Install* and *User Install*.
+2. On the site, open **Admin → Discord**, paste the token (the application id is read from it) and the client secret, and switch the bot on. The status turns green and the slash commands are registered.
+3. Use **Invite** on that page to add the bot to a class server. The invite asks for: view channels, send messages, embed links, attach files, read history, connect, speak, use activities and set voice channel status.
+4. For the game window (Activity), in the portal under **Activities**:
+   - enable Activities, and
+   - under **URL Mappings** add the four mappings the admin page lists, in that order: `/api`, `/assets` and `/brand` → the same paths on your host, then `/` → `<your host>/activity` last (Discord tries them in order, so `/` first would catch everything). Use the host without `https://`.
+5. Per server, pick which readers it practises, its language and the daily question channel and hour (or use `/daily` in the server, which needs *Manage Server*).
+
+Spoken questions in battles use the voice from **Admin → AI settings**; without a voice key the bot plays sound effects only. Spoken clips are cached under `UPLOAD_DIR/discord-tts` and cleared after 30 days.
+
+**Develop the Activity without Discord:** with `bun run dev`, open `/activity/?name=Anna&instance=test` in two browser windows (different `name`s, same `instance`). Outside production the page signs you in as a guest so you can play the whole battle flow.
 
 ### Updating
 

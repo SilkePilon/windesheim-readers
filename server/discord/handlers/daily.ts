@@ -2,10 +2,10 @@
 // or true/false question from the server's readers; everyone answers once with the buttons
 // (private feedback); the post shows a live count and reveals the answer after 23 hours.
 import { ChannelType, PermissionFlagsBits, type ButtonInteraction, type ChatInputCommandInteraction, type Message } from "discord.js";
-import { and, count, desc, eq, inArray, lt, notInArray } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, notInArray } from "drizzle-orm";
 import { db, schema } from "../../db";
 import { checkAnswer, shuffle } from "../../lib/answers";
-import { dayKey, hourInTz, previousDay } from "../../lib/time";
+import { dayKey, hourInTz, previousDay, startOfDay } from "../../lib/time";
 import { award } from "../../routes/learn";
 import { getClient } from "../client";
 import type { Ctx } from "../context";
@@ -81,10 +81,14 @@ function refresh(d: Daily) {
     key,
     setTimeout(async () => {
       pendingEdits.delete(key);
-      const fresh = db.select().from(schema.discordDaily).where(and(eq(schema.discordDaily.guildId, d.guildId), eq(schema.discordDaily.day, d.day))).get();
-      if (!fresh) return;
-      const msg = await messageOf(fresh);
-      await msg?.edit(v2edit(render(fresh, guildSettings(d.guildId).locale))).catch((err) => recordError("daily edit", err));
+      try {
+        const fresh = db.select().from(schema.discordDaily).where(and(eq(schema.discordDaily.guildId, d.guildId), eq(schema.discordDaily.day, d.day))).get();
+        if (!fresh) return;
+        const msg = await messageOf(fresh);
+        await msg?.edit(v2edit(render(fresh, guildSettings(d.guildId).locale)));
+      } catch (err) {
+        recordError("daily edit", err);
+      }
     }, 3_000),
   );
 }
@@ -188,6 +192,15 @@ function dailyStreak(guildId: string, discordId: string, today: string) {
   return n;
 }
 
+/** The daily question pays XP once a day per student, however many servers they answer in. */
+function paidToday(userId: string) {
+  return !!db
+    .select({ id: schema.xpEvent.id })
+    .from(schema.xpEvent)
+    .where(and(eq(schema.xpEvent.userId, userId), eq(schema.xpEvent.reason, "discord_daily"), gte(schema.xpEvent.createdAt, startOfDay())))
+    .get();
+}
+
 export async function onDailyButton(i: ButtonInteraction, ctx: Ctx, args: string[]) {
   const [action, guildId, day, value] = args;
   const { c } = ctx;
@@ -201,7 +214,7 @@ export async function onDailyButton(i: ButtonInteraction, ctx: Ctx, args: string
   const inserted = db.insert(schema.discordDailyAnswer).values({ guildId: d.guildId, day: d.day, discordUserId: ctx.me.discordId, correct }).onConflictDoNothing().returning().all();
   if (!inserted.length) return i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(c.daily.already))], { ephemeral: true }));
   let xp = 0;
-  if (ctx.me.userId && correct) xp = (await award(ctx.me.userId, DAILY_XP, "discord_daily")).gained;
+  if (ctx.me.userId && correct && !paidToday(ctx.me.userId)) xp = (await award(ctx.me.userId, DAILY_XP, "discord_daily")).gained;
   logEvent("daily_answer", { guildId: d.guildId, userId: ctx.me.discordId, detail: { correct } });
   const streak = dailyStreak(d.guildId, ctx.me.discordId, d.day);
   const expl = "explanation" in q.data ? q.data.explanation : "";

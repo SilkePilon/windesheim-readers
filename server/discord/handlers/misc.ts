@@ -8,15 +8,64 @@ import { displayName } from "../../middleware";
 import { LEVEL_TITLES, levelFromXp, levelTitleIndex } from "../../../shared/game";
 import type { Ctx } from "../context";
 import { scopedLesson } from "../guilds";
-import { createLinkCode, formatCode, LINK_CODE_TTL_MS, linkedUser, unlinkDiscord } from "../identity";
+import { createLinkCode, formatCode, LINK_CODE_TTL_MS, linkedUser, normalizeCode, unlinkDiscord } from "../identity";
+import { getClient } from "../client";
+import { copy, type Loc } from "../i18n";
 import { logEvent } from "../events";
 import { ProfileCard, renderCard } from "../cards";
-import { ButtonStyle, COLOR, LOGO_URL, button, card, cid, clip, gallery, linkButton, md, relTime, row, sep, siteUrl, text, thumbSection, v2 } from "../ui";
+import { ButtonStyle, COLOR, LOGO_URL, button, card, cid, clip, gallery, linkButton, md, relTime, row, sep, siteUrl, text, thumbSection, v2, v2edit } from "../ui";
+import { recordError } from "../events";
 
 const say = (i: ChatInputCommandInteraction | ButtonInteraction, msg: string, color: number = COLOR.muted) =>
   i.reply(v2([card(color).addTextDisplayComponents(text(msg))], { ephemeral: true }));
 
 // ---------- linking ----------
+
+/**
+ * The /link reply waiting for its code to be confirmed on the site, so the bot can turn that
+ * same (ephemeral) message into "linked!" the moment it happens. Interaction tokens last 15
+ * minutes and a code 10, so the reply is always still editable; after a restart we DM instead.
+ */
+const pendingLinks = new Map<string, { i: ChatInputCommandInteraction | ButtonInteraction; loc: Loc; at: number }>();
+const REPLY_EDITABLE_MS = 14 * 60_000;
+
+function linkedView(loc: Loc, name: string) {
+  const c = copy(loc);
+  return [
+    card(COLOR.mint)
+      .addTextDisplayComponents(text(`## ✅ ${c.link.doneTitle}\n${c.link.done(md(name))}`))
+      .addActionRowComponents(
+        row(
+          button(cid("quiz", "start"), c.link.quiz, ButtonStyle.Primary, { emoji: "🎯" }),
+          button(cid("cards", "start", "-"), c.link.cards, ButtonStyle.Secondary, { emoji: "🃏" }),
+          linkButton(siteUrl("/profile"), c.link.profile),
+        ),
+      ),
+  ];
+}
+
+/** Called by the site once a code is confirmed: confirm it in Discord too. */
+export async function announceLinked(rawCode: string, discordUserId: string, name: string, siteLocale: Loc | null) {
+  const code = normalizeCode(rawCode);
+  const pending = pendingLinks.get(code);
+  pendingLinks.delete(code);
+  const loc = siteLocale ?? pending?.loc ?? "nl";
+  if (pending && Date.now() - pending.at < REPLY_EDITABLE_MS && pending.i.user.id === discordUserId) {
+    try {
+      await pending.i.editReply(v2edit(linkedView(loc, name)));
+      return;
+    } catch (err) {
+      recordError("link confirm edit", err);
+    }
+  }
+  // No editable reply (a restart, or it expired): a DM. Fails quietly when DMs are closed.
+  try {
+    const user = await getClient()?.users.fetch(discordUserId);
+    await user?.send(v2(linkedView(loc, name)));
+  } catch {
+    /* DMs closed or no shared server */
+  }
+}
 
 export async function onLink(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {
   const { c } = ctx;
@@ -28,12 +77,14 @@ export async function onLink(i: ChatInputCommandInteraction | ButtonInteraction,
   }
   const { code } = createLinkCode(i.user);
   const pretty = formatCode(code);
+  for (const [k, v] of pendingLinks) if (Date.now() - v.at > REPLY_EDITABLE_MS || v.i.user.id === i.user.id) pendingLinks.delete(k);
   const box = card(COLOR.primary)
     .addSectionComponents(thumbSection(`## 🔗 ${c.link.title}\n${c.link.benefits}`, LOGO_URL()))
     .addSeparatorComponents(sep())
     .addTextDisplayComponents(text(c.link.body(pretty, Math.round(LINK_CODE_TTL_MS / 60_000))))
     .addActionRowComponents(row(linkButton(siteUrl(`/discord/link?code=${code}`), c.link.button, "🔗")));
-  return i.reply(v2([box], { ephemeral: true }));
+  await i.reply(v2([box], { ephemeral: true }));
+  pendingLinks.set(code, { i, loc: ctx.loc, at: Date.now() });
 }
 
 export async function onUnlink(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {

@@ -42,6 +42,11 @@ const nl = {
     unlinkButton: "Ontkoppelen",
     unlinked: "Ontkoppeld. Vanaf nu speel je als gast.",
     notLinked: "Je account is niet gekoppeld. Gebruik `/link`.",
+    doneTitle: "Gekoppeld!",
+    done: (name: string) => `Je Discord-account hoort nu bij **${name}** op Windesheim Readers. Quizzen, flashcards en battles tellen vanaf nu mee voor je XP, streak en badges.`,
+    quiz: "Start een quiz",
+    cards: "Flashcards",
+    profile: "Naar je profiel",
   },
   quiz: {
     title: (code: string, title: string) => `Quiz · ${code} ${title}`,
@@ -170,7 +175,7 @@ const nl = {
     streak: "dagen streak",
     badges: "badges",
     week: "XP deze week",
-    rank: "plek deze week",
+    rank: "weekplek",
   },
   leaderboard: {
     title: "Ranglijst · deze week",
@@ -249,6 +254,11 @@ const en: Copy = {
     unlinkButton: "Unlink",
     unlinked: "Unlinked. From now on you play as a guest.",
     notLinked: "Your account isn't linked. Use `/link`.",
+    doneTitle: "Linked!",
+    done: (name) => `Your Discord account now belongs to **${name}** on Windesheim Readers. Quizzes, flashcards and battles now count towards your XP, streak and badges.`,
+    quiz: "Start a quiz",
+    cards: "Flashcards",
+    profile: "Your profile",
   },
   quiz: {
     title: (code, title) => `Quiz · ${code} ${title}`,
@@ -377,7 +387,7 @@ const en: Copy = {
     streak: "day streak",
     badges: "badges",
     week: "XP this week",
-    rank: "place this week",
+    rank: "weekly rank",
   },
   leaderboard: {
     title: "Leaderboard · this week",

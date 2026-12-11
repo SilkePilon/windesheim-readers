@@ -15,8 +15,9 @@ import { discordConfigPublic, getDiscordConfig, updateDiscordConfig } from "./co
 import { botStatus, inviteUrl, restartBot, stopBot } from "./bot";
 import { getClient } from "./client";
 import { DEFAULT_GUILD_SETTINGS, guildRow, guildSettings, lessonsInScope, listGuilds, updateGuildSettings } from "./guilds";
-import { confirmLinkCode, linkForUser, peekLinkCode, unlinkUser } from "./identity";
-import { eventStats, logEvent, recentErrors, recentEvents } from "./events";
+import { confirmLinkCode, identify, linkForUser, peekLinkCode, unlinkUser } from "./identity";
+import { eventStats, logEvent, recentErrors, recentEvents, recordError } from "./events";
+import { announceLinked } from "./handlers/misc";
 import { liveBattles, startBattle } from "./handlers/battle";
 import { listenOptions, liveListens, startListen, stopListen } from "./handlers/listen";
 import { postDaily } from "./handlers/daily";
@@ -261,6 +262,9 @@ export const discordUser = new Hono<AppEnv>()
     const res = confirmLinkCode(code, u.id);
     if (!res.ok) return c.json({ error: res.error }, res.error === "INVALID_CODE" ? 404 : 409);
     logEvent("link", { userId: res.discordUserId });
+    // Confirm in Discord as well (the /link reply turns into "linked!", or a DM).
+    const linked = identify({ id: res.discordUserId, username: res.discordName });
+    void announceLinked(code, res.discordUserId, linked.name, linked.locale).catch((err) => recordError("link announce", err));
     return c.json({ discordName: res.discordName });
   });
 

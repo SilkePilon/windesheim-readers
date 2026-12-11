@@ -9,7 +9,7 @@ import { drawable, renderPng } from "../og/render";
 const W = 1200;
 const H = 630;
 
-function Stage({ children, tint = "dark" }: { children: ReactNode; tint?: "dark" | "purple" }) {
+function Stage({ children, tint = "dark", flushBottom = false }: { children: ReactNode; tint?: "dark" | "purple"; flushBottom?: boolean }) {
   return (
     <div
       style={{
@@ -18,7 +18,9 @@ function Stage({ children, tint = "dark" }: { children: ReactNode; tint?: "dark"
         flexDirection: "column",
         width: W,
         height: H,
-        padding: "44px 56px",
+        // Satori sizes like CSS (content-box): without this the padding pushes content off the card.
+        boxSizing: "border-box",
+        padding: flushBottom ? "44px 56px 0" : "44px 56px",
         background: tint === "dark" ? `linear-gradient(160deg, ${P.grape} 0%, #2A1C6B 100%)` : `linear-gradient(160deg, ${P.primary} 0%, ${P.primaryShade} 100%)`,
         fontFamily: FONT_BODY,
         color: P.white,
@@ -61,14 +63,14 @@ export interface PodiumEntry {
 }
 
 const PODIUM = [
-  { place: 2, height: 170, color: P.blue, shade: P.blueShade },
-  { place: 1, height: 240, color: P.gold, shade: P.goldShade },
-  { place: 3, height: 120, color: P.pink, shade: P.pinkShade },
+  { place: 2, height: 140, color: P.blue, shade: P.blueShade },
+  { place: 1, height: 190, color: P.gold, shade: P.goldShade },
+  { place: 3, height: 104, color: P.pink, shade: P.pinkShade },
 ];
 
 export function PodiumCard({ top, title, players, labels }: { top: PodiumEntry[]; title: string; players: number; labels: { points: (n: number) => string; players: string } }) {
   return (
-    <Stage>
+    <Stage flushBottom>
       <TopBar right={<Chip color={P.primary} shade={P.primaryShade} text={labels.players} icon="users" />} />
       <div style={{ display: "flex", marginTop: 14, fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 40, color: "rgba(255,255,255,0.85)" }}>{drawable(title).slice(0, 60)}</div>
       <div style={{ display: "flex", flex: 1, alignItems: "flex-end", justifyContent: "center", gap: 26 }}>
@@ -128,9 +130,9 @@ export interface ProfileCardData {
 
 function Stat({ label, value, color, shade }: { label: string; value: string; color: string; shade: string }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1, background: P.white, borderRadius: 28, boxShadow: `0 10px 0 ${shade}`, padding: "22px 26px", color: P.ink }}>
-      <div style={{ display: "flex", fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 54, color }}>{value}</div>
-      <div style={{ display: "flex", fontWeight: 800, fontSize: 24, color: P.muted }}>{label}</div>
+    <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, background: P.white, borderRadius: 28, boxShadow: `0 10px 0 ${shade}`, padding: "20px 22px", color: P.ink }}>
+      <div style={{ display: "flex", fontFamily: FONT_HEAD, fontWeight: 700, fontSize: 52, lineHeight: 1.1, color }}>{value}</div>
+      <div style={{ display: "flex", fontWeight: 800, fontSize: 23, color: P.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
     </div>
   );
 }
@@ -151,7 +153,7 @@ export function ProfileCard({ d, labels }: { d: ProfileCardData; labels: { level
           </div>
         </div>
       </div>
-      <div style={{ display: "flex", gap: 22, marginTop: "auto" }}>
+      <div style={{ display: "flex", gap: 18, marginTop: "auto", marginBottom: 10 }}>
         <Stat label={labels.xp} value={d.xp.toLocaleString("nl-NL")} color={P.primary} shade={P.primaryShade} />
         <Stat label={labels.streak} value={String(d.streak)} color={P.orange} shade={P.orangeShade} />
         <Stat label={labels.week} value={d.weekXp.toLocaleString("nl-NL")} color={P.mintShade} shade={P.mintShade} />

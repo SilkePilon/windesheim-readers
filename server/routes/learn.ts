@@ -35,7 +35,7 @@ import { serveChapter } from "../lib/audio-file";
 import * as input from "../lib/input";
 
 /** Today's quiz XP factor for this user and lesson (diminishing after 3 quizzes per day). */
-async function todayQuizFactor(userId: string, lessonId: string) {
+export async function todayQuizFactor(userId: string, lessonId: string) {
   const [{ n } = { n: 0 }] = await db
     .select({ n: count() })
     .from(schema.attempt)

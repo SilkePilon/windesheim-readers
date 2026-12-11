@@ -1,0 +1,291 @@
+// HTTP for the Discord bot: the admin control panel (/api/admin/discord), account linking
+// for students (/api/discord/link, /api/me/discord) and the Activity (/api/discord/activity).
+import { Hono, type Context } from "hono";
+import { ChannelType } from "discord.js";
+import { count, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "../db";
+import { env } from "../env";
+import { requireAdmin, requireUser, type AppEnv } from "../middleware";
+import { RateLimiter } from "../lib/rate-limit";
+import { clientIp } from "../lib/client-ip";
+import { endRoom, siteParticipant, startRoom } from "../live/battle";
+import { COUNT_MAX, COUNT_MIN, QUESTION_SECONDS, type BattleSettings } from "../../shared/battle";
+import { discordConfigPublic, getDiscordConfig, updateDiscordConfig } from "./config";
+import { botStatus, inviteUrl, restartBot, stopBot } from "./bot";
+import { getClient } from "./client";
+import { DEFAULT_GUILD_SETTINGS, guildRow, guildSettings, lessonsInScope, listGuilds, updateGuildSettings } from "./guilds";
+import { confirmLinkCode, linkForUser, peekLinkCode, unlinkUser } from "./identity";
+import { eventStats, logEvent, recentErrors, recentEvents } from "./events";
+import { liveBattles, startBattle } from "./handlers/battle";
+import { listenOptions, liveListens, startListen, stopListen } from "./handlers/listen";
+import { postDaily } from "./handlers/daily";
+import { activeVoices } from "./voice/guild-voice";
+import { ttsAvailable } from "./voice/tts";
+import { activityLessons, exchangeCode, signActivityToken, verifyActivityToken } from "./activity";
+import { copy } from "./i18n";
+
+const snowflake = z.string().regex(/^\d{15,22}$/);
+const limited = (limiter: RateLimiter, key: string) => {
+  if (env.rateLimitDisabled) return null;
+  const r = limiter.hit(key);
+  return r.ok ? null : Math.ceil(r.retryAfterMs / 1000);
+};
+const tooMany = (c: Context, retryAfter: number) => {
+  c.header("Retry-After", String(retryAfter));
+  return c.json({ error: "RATE_LIMITED", retryAfter }, 429);
+};
+
+// ---------- admin ----------
+
+const configBody = z
+  .object({
+    enabled: z.boolean().optional(),
+    clientId: z.union([snowflake, z.literal("")]).optional(),
+    token: z.string().max(200).optional(),
+    clientSecret: z.string().max(200).optional(),
+  })
+  .strict();
+
+const guildSettingsBody = z
+  .object({
+    readerIds: z.array(z.string().max(64)).max(200).optional(),
+    dailyChannelId: z.union([snowflake, z.null()]).optional(),
+    dailyHour: z.number().int().min(0).max(23).optional(),
+    locale: z.enum(["nl", "en"]).optional(),
+    checkpoints: z.boolean().optional(),
+    voice: z.boolean().optional(),
+    speak: z.boolean().optional(),
+  })
+  .strict();
+
+const battleBody = z
+  .object({
+    textChannelId: snowflake,
+    voiceChannelId: snowflake.nullable().optional(),
+    readerId: z.string().max(64).optional(),
+    lessonIds: z.array(z.string().max(64)).max(200).optional(),
+    count: z.number().int().min(COUNT_MIN).max(COUNT_MAX).default(10),
+    seconds: z
+      .number()
+      .int()
+      .refine((v) => (QUESTION_SECONDS as readonly number[]).includes(v))
+      .default(20),
+  })
+  .strict();
+
+const listenBody = z.object({ voiceChannelId: snowflake, textChannelId: snowflake.optional(), source: z.string().max(120) }).strict();
+
+function publicHost() {
+  return env.appUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
+async function adminView() {
+  const cfg = discordConfigPublic();
+  const client = getClient();
+  const linked = db.select({ n: count() }).from(schema.discordLink).get()?.n ?? 0;
+  const host = publicHost();
+  return {
+    config: cfg,
+    status: botStatus(),
+    invite: cfg.clientId ? inviteUrl(cfg.clientId) : null,
+    activity: {
+      ready: !!cfg.clientId && cfg.hasClientSecret,
+      urlMappings: [
+        { prefix: "/", target: `${host}/activity` },
+        { prefix: "/api", target: `${host}/api` },
+        { prefix: "/assets", target: `${host}/assets` },
+        { prefix: "/brand", target: `${host}/brand` },
+      ],
+    },
+    tts: await ttsAvailable(),
+    linked,
+    guilds: listGuilds().map((g) => ({
+      guildId: g.guildId,
+      name: g.name,
+      icon: g.icon ? `https://cdn.discordapp.com/icons/${g.guildId}/${g.icon}.png?size=64` : null,
+      active: g.active,
+      joinedAt: g.joinedAt.getTime(),
+      settings: { ...DEFAULT_GUILD_SETTINGS, ...g.settings },
+      members: client?.guilds.cache.get(g.guildId)?.memberCount ?? null,
+    })),
+    readers: db
+      .select({ id: schema.reader.id, title: schema.reader.title })
+      .from(schema.reader)
+      .where(eq(schema.reader.published, true))
+      .all(),
+    live: { battles: liveBattles(), listens: liveListens(), voices: activeVoices() },
+    stats: eventStats(),
+    events: recentEvents(40).map((e) => ({ ...e, createdAt: e.createdAt.getTime() })),
+    errors: recentErrors(),
+  };
+}
+
+export const adminDiscord = new Hono<AppEnv>()
+  .use(requireUser, requireAdmin)
+  .get("/", async (c) => c.json(await adminView()))
+
+  .put("/config", async (c) => {
+    const body = configBody.parse(await c.req.json());
+    updateDiscordConfig(body);
+    const cfg = getDiscordConfig();
+    if (cfg.enabled && cfg.token) await restartBot();
+    else await stopBot();
+    return c.json(await adminView());
+  })
+
+  .post("/restart", async (c) => {
+    await restartBot();
+    return c.json(await adminView());
+  })
+
+  .put("/guilds/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!guildRow(id)) return c.json({ error: "NOT_FOUND" }, 404);
+    const patch = guildSettingsBody.parse(await c.req.json());
+    return c.json(updateGuildSettings(id, patch));
+  })
+
+  /** Channels of a server, for the pickers (needs the bot online). */
+  .get("/guilds/:id/channels", (c) => {
+    const g = getClient()?.guilds.cache.get(c.req.param("id"));
+    if (!g) return c.json({ error: "BOT_OFFLINE" }, 409);
+    const chans = [...g.channels.cache.values()];
+    return c.json({
+      text: chans
+        .filter((ch) => ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement)
+        .sort((a, b) => ("rawPosition" in a && "rawPosition" in b ? a.rawPosition - b.rawPosition : 0))
+        .map((ch) => ({ id: ch.id, name: ch.name })),
+      voice: chans
+        .filter((ch) => ch.type === ChannelType.GuildVoice || ch.type === ChannelType.GuildStageVoice)
+        .map((ch) => ({ id: ch.id, name: ch.name, members: "members" in ch && typeof ch.members !== "function" ? (ch.members as Map<string, unknown>).size : 0 })),
+    });
+  })
+
+  .get("/guilds/:id/sources", (c) => {
+    const id = c.req.param("id");
+    return c.json(listenOptions(id, copy(guildSettings(id).locale), "", 200));
+  })
+
+  /** Start a battle in a server from the site; the admin hosts (doesn't play). */
+  .post("/guilds/:id/battle", async (c) => {
+    const id = c.req.param("id");
+    if (!getClient()?.guilds.cache.has(id)) return c.json({ error: "BOT_OFFLINE" }, 409);
+    const body = battleBody.parse(await c.req.json());
+    const scope = lessonsInScope(id, { readerId: body.readerId });
+    const lessonIds = body.lessonIds?.length ? body.lessonIds.filter((l) => scope.some((s) => s.id === l)) : scope.map((l) => l.id);
+    if (!lessonIds.length) return c.json({ error: "NO_LESSONS" }, 400);
+    const u = c.get("user");
+    const res = await startBattle({
+      guildId: id,
+      channelId: body.textChannelId,
+      host: siteParticipant(u),
+      hostDiscordId: linkForUser(u.id)?.discordUserId ?? null,
+      lessonIds,
+      count: body.count,
+      seconds: body.seconds as BattleSettings["questionSeconds"],
+      voiceChannelId: body.voiceChannelId ?? null,
+      hostPlays: false,
+    });
+    return res.ok ? c.json({ code: res.code }) : c.json({ error: "START_FAILED", message: res.error }, 400);
+  })
+
+  .post("/guilds/:id/listen", async (c) => {
+    const id = c.req.param("id");
+    if (!getClient()?.guilds.cache.has(id)) return c.json({ error: "BOT_OFFLINE" }, 409);
+    const body = listenBody.parse(await c.req.json());
+    const res = await startListen({
+      guildId: id,
+      voiceChannelId: body.voiceChannelId,
+      // A voice channel has its own text chat: the panel goes there by default.
+      textChannelId: body.textChannelId ?? body.voiceChannelId,
+      sourceKey: body.source,
+      startedBy: "Windesheim Readers",
+    });
+    return res.ok ? c.json({ ok: true }) : c.json({ error: "START_FAILED", message: res.error }, 400);
+  })
+
+  .post("/guilds/:id/listen/stop", (c) => c.json({ stopped: stopListen(c.req.param("id")) }))
+
+  .post("/guilds/:id/daily", async (c) => {
+    const id = c.req.param("id");
+    if (!getClient()?.guilds.cache.has(id)) return c.json({ error: "BOT_OFFLINE" }, 409);
+    const res = await postDaily(id);
+    return res.ok ? c.json({ ok: true }) : c.json({ error: res.error }, 400);
+  })
+
+  .post("/battles/:code/start", (c) => {
+    startRoom(c.req.param("code"));
+    return c.json({ ok: true });
+  })
+  .post("/battles/:code/stop", (c) => {
+    endRoom(c.req.param("code"), "host");
+    return c.json({ ok: true });
+  });
+
+// ---------- students: linking ----------
+
+const linkLimiter = new RateLimiter([{ limit: 10, windowMs: 10 * 60_000 }]);
+
+export const discordUser = new Hono<AppEnv>()
+  .use(requireUser)
+  .get("/link/:code", (c) => {
+    const row = peekLinkCode(c.req.param("code"));
+    if (!row) return c.json({ error: "INVALID_CODE" }, 404);
+    return c.json({ discordName: row.discordName, expiresAt: row.expiresAt.getTime() });
+  })
+  .post("/link", async (c) => {
+    const u = c.get("user");
+    const wait = limited(linkLimiter, u.id);
+    if (wait) return tooMany(c, wait);
+    const { code } = z.object({ code: z.string().min(4).max(20) }).strict().parse(await c.req.json());
+    const res = confirmLinkCode(code, u.id);
+    if (!res.ok) return c.json({ error: res.error }, res.error === "INVALID_CODE" ? 404 : 409);
+    logEvent("link", { userId: res.discordUserId });
+    return c.json({ discordName: res.discordName });
+  });
+
+export const meDiscord = new Hono<AppEnv>()
+  .use(requireUser)
+  .get("/", (c) => {
+    const link = linkForUser(c.get("user").id);
+    const cfg = getDiscordConfig();
+    return c.json({
+      linked: link ? { discordName: link.discordName, linkedAt: link.linkedAt.getTime() } : null,
+      botOnline: botStatus().state === "online",
+      invite: cfg.enabled && cfg.clientId ? inviteUrl(cfg.clientId) : null,
+    });
+  })
+  .delete("/", (c) => {
+    const removed = unlinkUser(c.get("user").id);
+    if (removed) logEvent("unlink", { userId: removed.discordUserId });
+    return c.json({ ok: true });
+  });
+
+// ---------- Activity ----------
+
+const tokenLimiter = new RateLimiter([{ limit: 20, windowMs: 10 * 60_000 }]);
+const bearer = (c: Context) => verifyActivityToken((c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+
+export const activityApi = new Hono()
+  .post("/token", async (c) => {
+    const wait = limited(tokenLimiter, clientIp(c));
+    if (wait) return tooMany(c, wait);
+    const { code } = z.object({ code: z.string().min(1).max(200) }).strict().parse(await c.req.json());
+    const res = await exchangeCode(code);
+    if (!res.ok) return c.json({ error: res.error }, res.status);
+    return c.json({ access_token: res.accessToken, token: res.token });
+  })
+  .get("/lessons", (c) => {
+    if (!bearer(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+    const guildId = c.req.query("guildId");
+    return c.json(activityLessons(guildId && /^\d{15,22}$/.test(guildId) ? guildId : null));
+  })
+  /** Development only: a guest token so the Activity can be opened in a normal browser. */
+  .post("/dev-token", async (c) => {
+    if (env.isProd) return c.json({ error: "NOT_FOUND" }, 404);
+    const { name } = z.object({ name: z.string().min(1).max(40) }).strict().parse(await c.req.json());
+    const id = `9${Math.floor(Math.random() * 1e17)}`.slice(0, 18);
+    return c.json({ token: signActivityToken({ d: id, name }), discordId: id });
+  });
+

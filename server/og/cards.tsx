@@ -28,8 +28,8 @@ export const P = {
   white: "#FFFFFF",
 };
 
-const FONT_HEAD = "Fredoka";
-const FONT_BODY = "Nunito";
+export const FONT_HEAD = "Fredoka";
+export const FONT_BODY = "Nunito";
 
 /** public/brand/logo.svg, inlined so the server never depends on the static files. */
 const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect x="8" y="12" width="50" height="50" rx="14" fill="#D93E6C"/><rect x="8" y="6" width="50" height="50" rx="14" fill="#FF5C8A"/><rect x="62" y="12" width="50" height="50" rx="14" fill="#2366D1"/><rect x="62" y="6" width="50" height="50" rx="14" fill="#3D8BFF"/><rect x="8" y="66" width="50" height="50" rx="14" fill="#E0A800"/><rect x="8" y="60" width="50" height="50" rx="14" fill="#FFC93C"/><rect x="62" y="66" width="50" height="50" rx="14" fill="#13A07B"/><rect x="62" y="60" width="50" height="50" rx="14" fill="#1FC59A"/><path d="M33 20 L45 41 L21 41 Z" fill="#fff" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M87 18 L99 31 L87 44 L75 31 Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><circle cx="33" cy="85" r="12" fill="#5A3A00"/><rect x="76" y="74" width="22" height="22" rx="5" fill="#fff"/></svg>`;
@@ -37,7 +37,7 @@ const LOGO_URI = `data:image/svg+xml;base64,${Buffer.from(LOGO_SVG).toString("ba
 
 export const svgUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 
-const Logo = ({ size }: { size: number }) => <img src={LOGO_URI} width={size} height={size} style={{ width: size, height: size }} />;
+export const Logo = ({ size }: { size: number }) => <img src={LOGO_URI} width={size} height={size} style={{ width: size, height: size }} />;
 
 // Lucide icon paths (ISC), drawn as inline svg.
 const ICONS = {
@@ -67,9 +67,9 @@ const ICONS = {
   timer: ["M10 2h4", "m12 14 3-3", "M20 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0"],
   users: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M16 3.128a4 4 0 0 1 0 7.744", "M22 21v-2a4 4 0 0 0-3-3.87", "M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"],
 } as const;
-type IconName = keyof typeof ICONS;
+export type IconName = keyof typeof ICONS;
 
-const Icon = ({ name, size, color, stroke = 2.4 }: { name: IconName; size: number; color: string; stroke?: number }) => (
+export const Icon = ({ name, size, color, stroke = 2.4 }: { name: IconName; size: number; color: string; stroke?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
     {ICONS[name].map((d) => (
       <path key={d} d={d} />
@@ -78,7 +78,7 @@ const Icon = ({ name, size, color, stroke = 2.4 }: { name: IconName; size: numbe
 );
 
 /** Chunky pill: solid colour, a darker lip below. */
-function Chip({ color, shade, text, icon, textColor = P.white, size = 26 }: { color: string; shade: string; text: string; icon?: IconName; textColor?: string; size?: number }) {
+export function Chip({ color, shade, text, icon, textColor = P.white, size = 26 }: { color: string; shade: string; text: string; icon?: IconName; textColor?: string; size?: number }) {
   return (
     <div
       style={{
@@ -195,7 +195,7 @@ export interface BattleCardData {
 }
 
 /** Big shapes from the logo, scattered faintly over the backdrop. */
-function Confetti({ tint }: { tint: "light" | "dark" }) {
+export function Confetti({ tint }: { tint: "light" | "dark" }) {
   const a = tint === "light" ? "#E4DBFF" : "rgba(255,255,255,0.09)";
   const b = tint === "light" ? "#EAE3FF" : "rgba(255,255,255,0.06)";
   const tri = (x: number, y: number, s: number, c: string) =>
@@ -279,7 +279,7 @@ function StatusPill({ status, text }: { status: BattleCardData["status"]; text: 
   );
 }
 
-function TopBar({ right }: { right?: ReactNode }) {
+export function TopBar({ right }: { right?: ReactNode }) {
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
@@ -291,7 +291,7 @@ function TopBar({ right }: { right?: ReactNode }) {
   );
 }
 
-const AVATAR_COLORS = [P.pink, P.blue, P.gold, P.mint, P.orange, "#B49BFF"];
+export const AVATAR_COLORS = [P.pink, P.blue, P.gold, P.mint, P.orange, "#B49BFF"];
 
 function AvatarDots({ count }: { count: number }) {
   const shown = Math.min(count, 6);

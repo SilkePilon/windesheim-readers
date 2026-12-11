@@ -7,6 +7,7 @@ import { backfillBadges } from "./lib/badges";
 import { sweepFeedbackScreenshots } from "./lib/feedback-store";
 import { DAY } from "./lib/rate-limit";
 import { app } from "./app";
+import { bootBot, stopBot } from "./discord/bot";
 
 runMigrations();
 await recoverInterruptedJobs();
@@ -27,8 +28,15 @@ if (process.env.NODE_ENV !== "test") {
   setInterval(sweep, DAY).unref?.();
 }
 
+// The Discord bot runs in this process when it's enabled (Admin → Discord). It never throws.
+bootBot();
+
 // As PID 1 in a container nothing stops the process on SIGTERM unless we handle it.
-for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => process.exit(0));
+// The bot gets a moment to leave voice channels and close its gateway session.
+for (const sig of ["SIGTERM", "SIGINT"] as const)
+  process.on(sig, () => {
+    void Promise.race([stopBot(), Bun.sleep(1500)]).finally(() => process.exit(0));
+  });
 
 console.log(`API listening on http://localhost:${env.port}`);
 

@@ -29,20 +29,44 @@ const COUNTDOWN_MS = (!env.isProd && Number(process.env.BATTLE_COUNTDOWN_MS)) ||
 
 type Q = typeof schema.question.$inferSelect;
 
+/**
+ * Who plays: a site user (`guest: false`, `id` is a user id) or a guest from Discord
+ * (`guest: true`, `id` is `discord:<snowflake>`). Guests never get attempt, XP or badge rows.
+ */
+export interface Participant {
+  id: string;
+  name: string;
+  guest: boolean;
+  /** Site admins may battle on unpublished readers. */
+  isAdmin?: boolean;
+}
+
+/** Anything that takes the JSON messages of one client: a websocket, or a test double. */
+export interface Sink {
+  send(data: string): void;
+}
+
+/** Where a room was started; Discord rooms run themselves (auto-advance). */
+export type RoomOrigin = "site" | "discord" | "activity";
+
 interface Player {
   id: string;
   name: string;
+  guest: boolean;
   score: number;
   /** Score under the default rules (normal points, both bonuses): the stored attempt uses it (clamped to maxScore: a streak bonus can exceed 1000 per question). */
   baseScore: number;
   streak: number;
-  sockets: Set<WSContext>;
+  sinks: Set<Sink>;
   answers: Map<number, { answer: unknown; at: number; correct: boolean; points: number }>;
 }
+
+export type RoomState = "lobby" | "countdown" | "question" | "reveal" | "ended";
 
 interface Room {
   code: string;
   hostId: string;
+  hostGuest: boolean;
   hostPlays: boolean;
   title: string;
   lessonIds: string[];
@@ -54,8 +78,15 @@ interface Room {
   /** The host's last explicit count; restored when a difficulty with more questions comes back. */
   wantedCount: number;
   players: Map<string, Player>;
-  hostSockets: Set<WSContext>;
-  state: "lobby" | "countdown" | "question" | "reveal" | "ended";
+  hostSinks: Set<Sink>;
+  /** In-process listeners (the Discord bot): every broadcast message, already parsed. */
+  observers: Set<(msg: BattleEvent) => void>;
+  origin: RoomOrigin;
+  /** Reveal → next question by itself after this many ms (no host clicking "next"). */
+  autoAdvanceMs: number | null;
+  /** Discord Activity instance this room belongs to. */
+  instanceId: string | null;
+  state: RoomState;
   index: number;
   startedAt: number;
   countdownEndsAt: number;
@@ -63,7 +94,11 @@ interface Room {
   lastActivity: number;
 }
 
+/** A broadcast message (room, countdown, question, progress, reveal, end, closed). */
+export type BattleEvent = { t: string } & Record<string, unknown>;
+
 const rooms = new Map<string, Room>();
+const roomsByInstance = new Map<string, string>();
 
 function newCode() {
   for (;;) {
@@ -75,16 +110,17 @@ function newCode() {
 // Clean up abandoned rooms.
 setInterval(() => {
   const cutoff = Date.now() - 1000 * 60 * 60;
-  for (const [code, r] of rooms) if (r.lastActivity < cutoff) closeRoom(r);
+  for (const [, r] of rooms) if (r.lastActivity < cutoff) closeRoom(r);
 }, 60_000).unref?.();
 
 function closeRoom(r: Room) {
   clearTimeout(r.timer);
   // A later timer must not delete a newer room that reused the code.
   if (rooms.get(r.code) === r) rooms.delete(r.code);
+  if (r.instanceId && roomsByInstance.get(r.instanceId) === r.code) roomsByInstance.delete(r.instanceId);
 }
 
-const send = (ws: WSContext, msg: unknown) => {
+const send = (ws: Sink, msg: unknown) => {
   try {
     ws.send(JSON.stringify(msg));
   } catch {
@@ -92,9 +128,16 @@ const send = (ws: WSContext, msg: unknown) => {
   }
 };
 
-function broadcast(r: Room, msg: unknown) {
-  for (const ws of r.hostSockets) send(ws, msg);
-  for (const p of r.players.values()) for (const ws of p.sockets) send(ws, msg);
+function broadcast(r: Room, msg: BattleEvent) {
+  for (const ws of r.hostSinks) send(ws, msg);
+  for (const p of r.players.values()) for (const ws of p.sinks) send(ws, msg);
+  for (const fn of r.observers) {
+    try {
+      fn(msg);
+    } catch (err) {
+      console.error("[battle] observer failed", err);
+    }
+  }
 }
 
 /** Pool questions at the given difficulty. */
@@ -111,7 +154,7 @@ function ranking(r: Room) {
     .map((p, i) => ({ rank: i + 1, id: p.id, name: p.name, score: p.score, streak: p.streak }));
 }
 
-function roomState(r: Room) {
+function roomState(r: Room): BattleEvent {
   return {
     t: "room",
     code: r.code,
@@ -128,7 +171,7 @@ function roomState(r: Room) {
   };
 }
 
-function currentQuestionMsg(r: Room) {
+function currentQuestionMsg(r: Room): BattleEvent {
   const q = r.questions[r.index]!;
   return {
     t: "question",
@@ -143,7 +186,7 @@ function currentQuestionMsg(r: Room) {
   };
 }
 
-function countdownMsg(r: Room) {
+function countdownMsg(r: Room): BattleEvent {
   return { t: "countdown", endsAt: r.countdownEndsAt, durationMs: COUNTDOWN_MS, serverNow: Date.now() };
 }
 
@@ -195,6 +238,17 @@ function reveal(r: Room) {
     ranking: ranking(r),
   });
   broadcast(r, roomState(r));
+  if (r.autoAdvanceMs != null) r.timer = setTimeout(() => advance(r), r.autoAdvanceMs);
+}
+
+/** Host "next": reveal early during a question, or go to the next question (or the end) after a reveal. */
+function advance(r: Room) {
+  if (r.state === "question") return reveal(r);
+  if (r.state === "reveal") {
+    if (r.index + 1 >= r.questions.length) return void end(r);
+    r.index++;
+    return startQuestion(r);
+  }
 }
 
 async function end(r: Room) {
@@ -206,18 +260,20 @@ async function end(r: Room) {
   const badgesById: Record<string, BadgeId[]> = {};
   for (const p of rank) {
     if (r.players.size < 2 && p.score === 0) continue;
+    const player = r.players.get(p.id);
+    // Guests play for fun: no rows tied to site users.
+    if (!player || player.guest) continue;
     const placeXp = r.players.size >= 2 ? (XP.battlePlace[p.rank - 1] ?? 0) : 0;
     const amount = placeXp + XP.battleParticipation;
     xpById[p.id] = amount;
-    const player = r.players.get(p.id);
     // The attempt first: the battle badges count it. A podium win needs 3+ players and is
     // stored as reason "battle_win" (wins and win streaks are counted from it).
     await db
       .insert(schema.attempt)
-      .values({ id: nanoid(), userId: p.id, lessonId: r.lessonIds[0] ?? null, kind: "battle", score: Math.min(player?.baseScore ?? 0, r.questions.length * 1000), maxScore: r.questions.length * 1000 })
+      .values({ id: nanoid(), userId: p.id, lessonId: r.lessonIds[0] ?? null, kind: "battle", score: Math.min(player.baseScore, r.questions.length * 1000), maxScore: r.questions.length * 1000 })
       .catch(() => {});
     const won = p.rank === 1 && r.players.size >= 3;
-    const perfect = r.questions.length >= 5 && r.questions.every((_, i) => player?.answers.get(i)?.correct === true);
+    const perfect = r.questions.length >= 5 && r.questions.every((_, i) => player.answers.get(i)?.correct === true);
     const got = new Set<BadgeId>();
     await awardXpOnly(p.id, amount, won ? "battle_win" : "battle")
       .then(async (res) => {
@@ -229,7 +285,7 @@ async function end(r: Room) {
     if (got.size) badgesById[p.id] = [...got];
   }
   // Hosting a battle that is played to the end (2+ players) earns the host a badge.
-  if (r.players.size >= 2) {
+  if (r.players.size >= 2 && !r.hostGuest) {
     const hosted = await checkBadges(r.hostId, ["battle_host"]).catch(() => [] as BadgeId[]);
     if (hosted.length) badgesById[r.hostId] = [...(badgesById[r.hostId] ?? []), ...hosted];
   }
@@ -237,6 +293,242 @@ async function end(r: Room) {
   broadcast(r, roomState(r));
   setTimeout(() => closeRoom(r), 10 * 60_000);
 }
+
+// ---------- programmatic API (the Discord bot, the Activity, the websocket below) ----------
+
+export type BattleError =
+  | "NO_LESSONS"
+  | "NOT_ENOUGH_QUESTIONS"
+  | "ROOM_NOT_FOUND"
+  | "ROOM_ENDED"
+  | "ROOM_FULL"
+  | "NOT_IN_ROOM"
+  | "BAD_MESSAGE";
+
+export type Result<T = void> = ({ ok: true } & (T extends void ? unknown : { value: T })) | { ok: false; error: BattleError };
+
+/** Live handle on a room: what the bot needs to render and drive it. */
+export interface RoomHandle {
+  code: string;
+  title: string;
+  hostId: string;
+  origin: RoomOrigin;
+  state: () => RoomState;
+  snapshot: () => BattleEvent;
+}
+
+const handle = (r: Room): RoomHandle => ({
+  code: r.code,
+  title: r.title,
+  hostId: r.hostId,
+  origin: r.origin,
+  state: () => r.state,
+  snapshot: () => roomState(r),
+});
+
+const live = (code: string) => rooms.get(code) ?? null;
+
+function addPlayer(r: Room, who: Participant, sink?: Sink): BattleError | null {
+  let p = r.players.get(who.id);
+  if (!p) {
+    if (r.players.size >= MAX_PLAYERS) return "ROOM_FULL";
+    p = { id: who.id, name: who.name, guest: who.guest, score: 0, baseScore: 0, streak: 0, sinks: new Set(), answers: new Map() };
+    r.players.set(who.id, p);
+  }
+  if (sink) p.sinks.add(sink);
+  return null;
+}
+
+export interface CreateRoomOptions {
+  host: Participant;
+  hostPlays: boolean;
+  lessonIds: string[];
+  count: number;
+  settings?: Partial<BattleSettings>;
+  origin?: RoomOrigin;
+  autoAdvanceMs?: number | null;
+  instanceId?: string | null;
+  /** The host's own connection, if any. */
+  sink?: Sink;
+}
+
+/** Create a lobby for the given lessons (published ones, or any for admins). */
+export async function createRoom(o: CreateRoomOptions): Promise<{ ok: true; room: RoomHandle } | { ok: false; error: BattleError }> {
+  const lessons = await db
+    .select({ id: schema.lesson.id, code: schema.lesson.code, published: schema.reader.published })
+    .from(schema.lesson)
+    .innerJoin(schema.reader, eq(schema.reader.id, schema.lesson.readerId))
+    .where(inArray(schema.lesson.id, o.lessonIds));
+  const allowed = lessons.filter((l) => l.published || o.host.isAdmin);
+  if (!allowed.length) return { ok: false, error: "NO_LESSONS" };
+  const qs = await db
+    .select()
+    .from(schema.question)
+    .where(and(inArray(schema.question.lessonId, allowed.map((l) => l.id)), inArray(schema.question.type, ["mc", "tf"])));
+  if (qs.length < 3) return { ok: false, error: "NOT_ENOUGH_QUESTIONS" };
+  const settings: BattleSettings = { ...DEFAULT_BATTLE_SETTINGS, ...o.settings };
+  const pool = matching(qs, settings.difficulty).length >= 3 ? matching(qs, settings.difficulty) : qs;
+  if (pool === qs) settings.difficulty = "mixed";
+  const r: Room = {
+    code: newCode(),
+    hostId: o.host.id,
+    hostGuest: o.host.guest,
+    hostPlays: o.hostPlays,
+    title: allowed.map((l) => l.code).join(", "),
+    lessonIds: allowed.map((l) => l.id),
+    pool: qs,
+    questions: shuffle(pool).slice(0, o.count),
+    // Never more than there are.
+    settings: { ...settings, count: Math.min(o.count, pool.length) },
+    wantedCount: o.count,
+    players: new Map(),
+    hostSinks: new Set(o.sink ? [o.sink] : []),
+    observers: new Set(),
+    origin: o.origin ?? "site",
+    autoAdvanceMs: o.autoAdvanceMs ?? null,
+    instanceId: o.instanceId ?? null,
+    state: "lobby",
+    index: -1,
+    startedAt: 0,
+    countdownEndsAt: 0,
+    lastActivity: Date.now(),
+  };
+  rooms.set(r.code, r);
+  if (r.instanceId) roomsByInstance.set(r.instanceId, r.code);
+  if (r.hostPlays) addPlayer(r, o.host, o.sink);
+  broadcast(r, roomState(r));
+  return { ok: true, room: handle(r) };
+}
+
+/** Join as a player (the host only re-attaches). `sink` gets the live messages. */
+export function joinRoom(code: string, who: Participant, sink?: Sink): { ok: true; room: RoomHandle } | { ok: false; error: BattleError } {
+  const r = live(code);
+  if (!r) return { ok: false, error: "ROOM_NOT_FOUND" };
+  if (r.state === "ended") return { ok: false, error: "ROOM_ENDED" };
+  if (r.hostId === who.id && sink) r.hostSinks.add(sink);
+  if (r.hostId !== who.id || r.hostPlays) {
+    const err = addPlayer(r, who, sink);
+    if (err) return { ok: false, error: err };
+  }
+  r.lastActivity = Date.now();
+  broadcast(r, roomState(r));
+  if (sink && r.state === "countdown") send(sink, countdownMsg(r));
+  if (sink && r.state === "question") send(sink, currentQuestionMsg(r));
+  return { ok: true, room: handle(r) };
+}
+
+/** Remove a player (a walk-out). The host stays host. */
+export function leaveRoom(code: string, playerId: string) {
+  const r = live(code);
+  if (!r) return;
+  const p = r.players.get(playerId);
+  if (!p || playerId === r.hostId) return;
+  r.players.delete(playerId);
+  broadcast(r, roomState(r));
+  // The rest may all have answered already.
+  if (r.state === "question" && r.players.size > 0 && answeredCount(r) >= r.players.size) reveal(r);
+}
+
+export type AnswerResult =
+  | { ok: true; correct: boolean; points: number }
+  | { ok: false; error: "NOT_IN_ROOM" | "NOT_PLAYING" | "ALREADY_ANSWERED" | "TOO_LATE" | "BAD_MESSAGE" };
+
+/** One answer to the current question; the first answer counts. */
+export function submitAnswer(code: string, playerId: string, index: number, answer: unknown): AnswerResult {
+  const r = live(code);
+  if (!r) return { ok: false, error: "NOT_IN_ROOM" };
+  if (r.state !== "question" || index !== r.index) return { ok: false, error: "NOT_PLAYING" };
+  const p = r.players.get(playerId);
+  if (!p) return { ok: false, error: "NOT_IN_ROOM" };
+  if (p.answers.has(r.index)) return { ok: false, error: "ALREADY_ANSWERED" };
+  const q = r.questions[r.index]!;
+  // The exact shape for this question (a number for mc, a boolean for tf).
+  if (!answerFor(q.data.type).safeParse(answer).success) return { ok: false, error: "BAD_MESSAGE" };
+  const correct = checkAnswer(q.data, answer);
+  const elapsed = Date.now() - r.startedAt;
+  const totalMs = questionMs(r);
+  if (elapsed > totalMs + 500) return { ok: false, error: "TOO_LATE" };
+  r.lastActivity = Date.now();
+  p.streak = correct ? p.streak + 1 : 0;
+  const scoring = { correct, msLeft: totalMs - elapsed, totalMs, streak: p.streak, isLast: r.index + 1 >= r.questions.length };
+  const points = scoreAnswer({ ...scoring, settings: r.settings });
+  p.score += points;
+  p.baseScore += scoreAnswer({ ...scoring, settings: DEFAULT_BATTLE_SETTINGS });
+  p.answers.set(r.index, { answer, at: elapsed, correct, points });
+  for (const s of p.sinks) send(s, { t: "answered", index: r.index });
+  const answered = answeredCount(r);
+  broadcast(r, { t: "progress", answered, total: r.players.size });
+  if (answered >= r.players.size) reveal(r);
+  return { ok: true, correct, points };
+}
+
+/** Host controls. Each is a no-op in the wrong state. */
+export function startRoom(code: string) {
+  const r = live(code);
+  if (r && r.state === "lobby") startCountdown(r);
+}
+export function nextStep(code: string) {
+  const r = live(code);
+  if (r) advance(r);
+}
+/** The host ends the battle for everyone. An aborted battle awards no XP. */
+export function endRoom(code: string, reason: "host" | "bot" = "host") {
+  const r = live(code);
+  if (!r) return;
+  broadcast(r, { t: "closed", reason });
+  closeRoom(r);
+}
+
+/** Lobby only. A new count or difficulty re-picks the questions. */
+export function updateSettings(code: string, patch: Partial<BattleSettings>): BattleError | null {
+  const r = live(code);
+  if (!r || r.state !== "lobby") return null;
+  const next: BattleSettings = { ...r.settings, ...patch };
+  const wanted = patch.count ?? r.wantedCount;
+  if (patch.count !== undefined || next.difficulty !== r.settings.difficulty) {
+    const pool = matching(r.pool, next.difficulty);
+    if (pool.length < 3) return "NOT_ENOUGH_QUESTIONS";
+    next.count = Math.min(wanted, pool.length);
+    r.questions = shuffle(pool).slice(0, next.count);
+  }
+  r.wantedCount = wanted;
+  r.settings = next;
+  broadcast(r, roomState(r));
+  return null;
+}
+
+/** Listen to every broadcast of a room; returns the unsubscribe. */
+export function observeRoom(code: string, fn: (msg: BattleEvent) => void): () => void {
+  const r = live(code);
+  if (!r) return () => {};
+  r.observers.add(fn);
+  return () => r.observers.delete(fn);
+}
+
+export const roomForInstance = (instanceId: string) => {
+  const code = roomsByInstance.get(instanceId);
+  const r = code ? live(code) : null;
+  return r && r.state !== "ended" ? handle(r) : null;
+};
+
+export const getRoom = (code: string) => {
+  const r = live(code);
+  return r ? handle(r) : null;
+};
+
+/** The full question (with its answer) at an index of a live room, for narration and reveal cards. */
+export function roomQuestion(code: string, index: number) {
+  const r = live(code);
+  return r?.questions[index] ?? null;
+}
+
+/** Players of a live room with their answer to a question (for the bot's per-player feedback). */
+export function roomPlayers(code: string) {
+  const r = live(code);
+  return r ? [...r.players.values()].map((p) => ({ id: p.id, name: p.name, guest: p.guest, score: p.score, streak: p.streak })) : [];
+}
+
+// ---------- the websocket protocol ----------
 
 /** Client messages (server/lib/input.ts): strict, size-capped, answers typed per question. */
 const clientMsg = battleMessage;
@@ -273,31 +565,38 @@ export function messageGuard(now: () => number = Date.now) {
   };
 }
 
-/** One instance per websocket connection. */
+/** A site user as a battle participant. */
+export const siteParticipant = (user: SessionUser): Participant => ({
+  id: user.id,
+  name: displayName({ nickname: user.nickname ?? null, name: user.name, email: user.email }),
+  guest: false,
+  isAdmin: user.role === "admin",
+});
+
+type Socket = Sink & Pick<WSContext, "close">;
+
+/** One instance per websocket connection of a site user. */
 export function battleConnection(user: SessionUser) {
+  return participantConnection(siteParticipant(user));
+}
+
+/**
+ * One instance per websocket connection. `instance` binds the connection to a Discord
+ * Activity instance: creating makes the instance's room, and there is one room per instance.
+ */
+export function participantConnection(me: Participant, instance?: { instanceId: string; allowedLessonIds?: (ids: string[]) => Promise<string[]> }) {
   let room: Room | null = null;
   const allowMessage = messageGuard();
-  const limited = (ws: WSContext, limiter: RateLimiter) => {
+  const limited = (ws: Sink, limiter: RateLimiter) => {
     if (env.rateLimitDisabled) return false;
-    const r = limiter.hit(user.id);
+    const r = limiter.hit(me.id);
     if (r.ok) return false;
     send(ws, { t: "error", error: "RATE_LIMITED", retryAfter: Math.ceil(r.retryAfterMs / 1000) });
     return true;
   };
-  const name = displayName({ nickname: user.nickname ?? null, name: user.name, email: user.email });
-
-  const attachPlayer = (r: Room, ws: WSContext) => {
-    let p = r.players.get(user.id);
-    if (!p) {
-      if (r.players.size >= MAX_PLAYERS) return send(ws, { t: "error", error: "ROOM_FULL" });
-      p = { id: user.id, name, score: 0, baseScore: 0, streak: 0, sockets: new Set(), answers: new Map() };
-      r.players.set(user.id, p);
-    }
-    p.sockets.add(ws);
-  };
 
   return {
-    async onMessage(raw: string, ws: WSContext) {
+    async onMessage(raw: string, ws: Socket) {
       if (!allowMessage(ws)) return;
       // Cheap size check before parsing (UTF-16 length ≤ bytes, so check both bounds).
       if (raw.length > LIMITS.battleMessage.max || Buffer.byteLength(raw) > LIMITS.battleMessage.max)
@@ -311,55 +610,36 @@ export function battleConnection(user: SessionUser) {
 
       if (msg.t === "create") {
         if (limited(ws, createLimiter)) return;
-        const lessons = await db
-          .select({ id: schema.lesson.id, code: schema.lesson.code, published: schema.reader.published })
-          .from(schema.lesson)
-          .innerJoin(schema.reader, eq(schema.reader.id, schema.lesson.readerId))
-          .where(inArray(schema.lesson.id, msg.lessonIds));
-        const allowed = lessons.filter((l) => l.published || user.role === "admin");
-        if (!allowed.length) return send(ws, { t: "error", error: "NO_LESSONS" });
-        const qs = await db
-          .select()
-          .from(schema.question)
-          .where(and(inArray(schema.question.lessonId, allowed.map((l) => l.id)), inArray(schema.question.type, ["mc", "tf"])));
-        if (qs.length < 3) return send(ws, { t: "error", error: "NOT_ENOUGH_QUESTIONS" });
-        const r: Room = {
-          code: newCode(),
-          hostId: user.id,
+        // An Activity instance has one room: a second "create" joins the existing one.
+        if (instance) {
+          const existing = roomForInstance(instance.instanceId);
+          if (existing) {
+            const res = joinRoom(existing.code, me, ws);
+            if (!res.ok) return send(ws, { t: "error", error: res.error });
+            room = rooms.get(existing.code) ?? null;
+            return;
+          }
+        }
+        const lessonIds = instance?.allowedLessonIds ? await instance.allowedLessonIds(msg.lessonIds) : msg.lessonIds;
+        const res = await createRoom({
+          host: me,
           hostPlays: msg.hostPlays,
-          title: allowed.map((l) => l.code).join(", "),
-          lessonIds: allowed.map((l) => l.id),
-          pool: qs,
-          questions: shuffle(qs).slice(0, msg.count),
-          // Never more than there are.
-          settings: { ...DEFAULT_BATTLE_SETTINGS, count: Math.min(msg.count, qs.length) },
-          wantedCount: msg.count,
-          players: new Map(),
-          hostSockets: new Set([ws]),
-          state: "lobby",
-          index: -1,
-          startedAt: 0,
-          countdownEndsAt: 0,
-          lastActivity: Date.now(),
-        };
-        rooms.set(r.code, r);
-        room = r;
-        if (r.hostPlays) attachPlayer(r, ws);
-        return broadcast(r, roomState(r));
+          lessonIds,
+          count: msg.count,
+          sink: ws,
+          origin: instance ? "activity" : "site",
+          instanceId: instance?.instanceId ?? null,
+        });
+        if (!res.ok) return send(ws, { t: "error", error: res.error });
+        room = rooms.get(res.room.code) ?? null;
+        return;
       }
 
       if (msg.t === "join") {
         if (limited(ws, joinLimiter)) return;
-        const r = rooms.get(msg.code);
-        if (!r) return send(ws, { t: "error", error: "ROOM_NOT_FOUND" });
-        if (r.state === "ended") return send(ws, { t: "error", error: "ROOM_ENDED" });
-        room = r;
-        if (r.hostId === user.id) r.hostSockets.add(ws);
-        if (r.hostId !== user.id || r.hostPlays) attachPlayer(r, ws);
-        r.lastActivity = Date.now();
-        broadcast(r, roomState(r));
-        if (r.state === "countdown") send(ws, countdownMsg(r));
-        if (r.state === "question") send(ws, currentQuestionMsg(r));
+        const res = joinRoom(msg.code, me, ws);
+        if (!res.ok) return send(ws, { t: "error", error: res.error });
+        room = rooms.get(msg.code) ?? null;
         return;
       }
 
@@ -370,32 +650,22 @@ export function battleConnection(user: SessionUser) {
         return send(ws, { t: "error", error: "NOT_IN_ROOM" });
       }
       r.lastActivity = Date.now();
-      const isHost = r.hostId === user.id;
+      const isHost = r.hostId === me.id;
 
-      if (msg.t === "start" && isHost && r.state === "lobby") return startCountdown(r);
+      if (msg.t === "start" && isHost) return startRoom(r.code);
 
-      // Lobby only, host only. A new count or difficulty re-picks the questions. The count
-      // is the host's wanted count capped by what the pool holds at that difficulty (so it
-      // can be under COUNT_MIN), and goes back up when a fuller difficulty is picked.
+      // Lobby only, host only. The count is the host's wanted count capped by what the pool
+      // holds at that difficulty (so it can be under COUNT_MIN), and goes back up when a
+      // fuller difficulty is picked.
       if (msg.t === "settings") {
-        if (!isHost || r.state !== "lobby") return;
-        const next: BattleSettings = { ...r.settings, ...msg.settings };
-        const wanted = msg.settings.count ?? r.wantedCount;
-        if (msg.settings.count !== undefined || next.difficulty !== r.settings.difficulty) {
-          const pool = matching(r.pool, next.difficulty);
-          if (pool.length < 3) return send(ws, { t: "error", error: "NOT_ENOUGH_QUESTIONS" });
-          next.count = Math.min(wanted, pool.length);
-          r.questions = shuffle(pool).slice(0, next.count);
-        }
-        r.wantedCount = wanted;
-        r.settings = next;
-        return broadcast(r, roomState(r));
+        if (!isHost) return;
+        const err = updateSettings(r.code, msg.settings);
+        if (err) send(ws, { t: "error", error: err });
+        return;
       }
 
-      // Host ends the battle for everyone. An aborted battle awards no XP.
       if (msg.t === "end" && isHost) {
-        broadcast(r, { t: "closed", reason: "host" });
-        closeRoom(r);
+        endRoom(r.code, "host");
         room = null;
         return;
       }
@@ -403,69 +673,40 @@ export function battleConnection(user: SessionUser) {
       // A player walks out: they're removed from the room (and its ranking).
       if (msg.t === "leave") {
         room = null;
-        r.hostSockets.delete(ws);
-        const p = r.players.get(user.id);
-        if (p && !isHost) {
-          r.players.delete(user.id);
-          broadcast(r, roomState(r));
-          // The rest may all have answered already.
-          if (r.state === "question" && r.players.size > 0 && answeredCount(r) >= r.players.size) reveal(r);
-        } else p?.sockets.delete(ws);
+        r.hostSinks.delete(ws);
+        const p = r.players.get(me.id);
+        if (p && !isHost) leaveRoom(r.code, me.id);
+        else p?.sinks.delete(ws);
         return;
       }
 
-      if (msg.t === "next" && isHost) {
-        if (r.state === "question") return reveal(r);
-        if (r.state === "reveal") {
-          if (r.index + 1 >= r.questions.length) return void end(r);
-          r.index++;
-          return startQuestion(r);
-        }
-        return;
-      }
+      if (msg.t === "next" && isHost) return nextStep(r.code);
 
-      if (msg.t === "kick" && isHost && msg.playerId !== user.id) {
+      if (msg.t === "kick" && isHost && msg.playerId !== me.id) {
         const p = r.players.get(msg.playerId);
         if (p) {
-          for (const s of p.sockets) send(s, { t: "kicked" });
+          for (const s of p.sinks) send(s, { t: "kicked" });
           r.players.delete(msg.playerId);
           broadcast(r, roomState(r));
         }
         return;
       }
 
-      if (msg.t === "answer" && r.state === "question" && msg.index === r.index) {
-        const p = r.players.get(user.id);
-        if (!p || p.answers.has(r.index)) return;
-        const q = r.questions[r.index]!;
-        // The exact shape for this question (a number for mc, a boolean for tf).
-        if (!answerFor(q.data.type).safeParse(msg.answer).success) return send(ws, { t: "error", error: "BAD_MESSAGE" });
-        const correct = checkAnswer(q.data, msg.answer);
-        const elapsed = Date.now() - r.startedAt;
-        const totalMs = questionMs(r);
-        if (elapsed > totalMs + 500) return;
-        p.streak = correct ? p.streak + 1 : 0;
-        const scoring = { correct, msLeft: totalMs - elapsed, totalMs, streak: p.streak, isLast: r.index + 1 >= r.questions.length };
-        const points = scoreAnswer({ ...scoring, settings: r.settings });
-        p.score += points;
-        p.baseScore += scoreAnswer({ ...scoring, settings: DEFAULT_BATTLE_SETTINGS });
-        p.answers.set(r.index, { answer: msg.answer, at: elapsed, correct, points });
-        send(ws, { t: "answered", index: r.index });
-        const answered = answeredCount(r);
-        broadcast(r, { t: "progress", answered, total: r.players.size });
-        if (answered >= r.players.size) reveal(r);
+      if (msg.t === "answer") {
+        const res = submitAnswer(r.code, me.id, msg.index, msg.answer);
+        if (!res.ok && res.error === "BAD_MESSAGE") send(ws, { t: "error", error: "BAD_MESSAGE" });
       }
     },
 
-    onClose(ws: WSContext) {
+    onClose(ws: Sink) {
       const r = room;
       if (!r) return;
-      r.hostSockets.delete(ws);
-      const p = r.players.get(user.id);
-      p?.sockets.delete(ws);
+      r.hostSinks.delete(ws);
+      const p = r.players.get(me.id);
+      p?.sinks.delete(ws);
       // In the lobby, leaving removes you; during a game your score stays.
-      if (p && p.sockets.size === 0 && (r.state === "lobby" || r.state === "countdown") && user.id !== r.hostId) {
-        r.players.delete(user.id);
+      if (p && p.sinks.size === 0 && (r.state === "lobby" || r.state === "countdown") && me.id !== r.hostId) {
+        r.players.delete(me.id);
         broadcast(r, roomState(r));
       }
     },

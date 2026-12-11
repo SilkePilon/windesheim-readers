@@ -18,6 +18,8 @@ import { episodes } from "./routes/episodes";
 import { adminFeedback, feedback } from "./routes/feedback";
 import { userFromHeaders } from "./middleware";
 import { battleConnection } from "./live/battle";
+import { activityApi, adminDiscord, discordUser, meDiscord } from "./discord/routes";
+import { activityConnection } from "./discord/activity";
 import { limits } from "./limits";
 import { magicLinkGate } from "./lib/email-gate";
 import { AUTH_IP_HEADER, clientIp } from "./lib/client-ip";
@@ -133,6 +135,27 @@ app.get(
   }),
 );
 
+// Discord Activity (game window inside a call): signed-token auth, then the battle protocol.
+app.get(
+  "/api/discord/activity/ws",
+  limits.battleUpgrade,
+  upgradeWebSocket(() => {
+    const conn = activityConnection();
+    return {
+      onMessage(e, ws) {
+        void conn.onMessage(String(e.data), ws);
+      },
+      onClose(_e, ws) {
+        conn.onClose(ws);
+      },
+    };
+  }),
+);
+app.route("/api/discord/activity", activityApi);
+app.route("/api/discord", discordUser);
+app.route("/api/me/discord", meDiscord);
+app.route("/api/admin/discord", adminDiscord);
+
 // Before `admin` and `learn`: each router guards itself (adminFeedback with requireUser + requireAdmin, like admin).
 app.route("/api/admin/feedback", adminFeedback);
 app.route("/api/admin/kennismetingen", adminKm);
@@ -148,5 +171,17 @@ app.route("/og", og);
 
 // Built files, the SPA shell (with link-preview meta for the path; crawlers don't run JS)
 // and cache headers: see server/static.ts.
-if (env.isProd) mountStatic(app, "./dist", spaShell("./dist/index.html"), gzip);
+if (env.isProd) {
+  // The Activity page (dist/activity/index.html): Discord's proxy maps "/" to /activity.
+  const activityHtml = async (c: Context) => {
+    const f = Bun.file("./dist/activity/index.html");
+    if (!(await f.exists())) return c.text("Not Found", 404);
+    c.header("Cache-Control", "no-cache");
+    return c.html(await f.text());
+  };
+  app.get("/activity", activityHtml);
+  app.get("/activity/", activityHtml);
+  app.get("/activity/index.html", activityHtml);
+  mountStatic(app, "./dist", spaShell("./dist/index.html"), gzip);
+}
 

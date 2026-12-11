@@ -466,3 +466,89 @@ export const readerSummary = sqliteTable("reader_summary", {
   /** The lessons (and their generation time) this summary was made from, to detect staleness. */
   sourceSnapshot: text("source_snapshot", { mode: "json" }).$type<{ id: string; generatedAt: number }[]>(),
 });
+
+// ---------- discord bot ----------
+
+/** A Discord account linked to a site account (one each way). */
+export const discordLink = sqliteTable("discord_link", {
+  discordUserId: text("discord_user_id").primaryKey(),
+  userId: text("user_id").notNull().unique().references(() => user.id, { onDelete: "cascade" }),
+  /** Discord username at link time, shown on the profile. */
+  discordName: text("discord_name").notNull(),
+  linkedAt: ts("linked_at").notNull().default(now),
+});
+
+/** One-time codes from /link, confirmed on the site by the logged-in student. */
+export const discordLinkCode = sqliteTable("discord_link_code", {
+  code: text("code").primaryKey(),
+  discordUserId: text("discord_user_id").notNull(),
+  discordName: text("discord_name").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+});
+
+export interface DiscordGuildSettings {
+  /** Readers this server practises; empty = every published reader. */
+  readerIds: string[];
+  /** Daily question: channel and hour (Europe/Amsterdam); null channel = off. */
+  dailyChannelId: string | null;
+  dailyHour: number;
+  /** Language for shared messages (daily question, battle board, listening panel). */
+  locale: "nl" | "en";
+  /** Quiz question after each chapter of a listening session. */
+  checkpoints: boolean;
+  /** The bot may join voice channels (battles, listening). */
+  voice: boolean;
+  /** Read battle and checkpoint questions aloud when a TTS voice is configured. */
+  speak: boolean;
+}
+
+export const discordGuild = sqliteTable("discord_guild", {
+  guildId: text("guild_id").primaryKey(),
+  name: text("name").notNull(),
+  icon: text("icon"),
+  /** The bot is currently in this server. */
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  settings: text("settings", { mode: "json" }).$type<Partial<DiscordGuildSettings>>().notNull().default(sql`'{}'`),
+  joinedAt: ts("joined_at").notNull().default(now),
+  updatedAt: ts("updated_at").notNull().default(now),
+});
+
+export const discordDaily = sqliteTable(
+  "discord_daily",
+  {
+    guildId: text("guild_id").notNull(),
+    day: text("day").notNull(), // YYYY-MM-DD (Europe/Amsterdam)
+    channelId: text("channel_id").notNull(),
+    messageId: text("message_id"),
+    questionId: text("question_id").notNull().references(() => question.id, { onDelete: "cascade" }),
+    closed: integer("closed", { mode: "boolean" }).notNull().default(false),
+    createdAt: ts("created_at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.guildId, t.day] })],
+);
+
+export const discordDailyAnswer = sqliteTable(
+  "discord_daily_answer",
+  {
+    guildId: text("guild_id").notNull(),
+    day: text("day").notNull(),
+    discordUserId: text("discord_user_id").notNull(),
+    correct: integer("correct", { mode: "boolean" }).notNull(),
+    at: ts("at").notNull().default(now),
+  },
+  (t) => [primaryKey({ columns: [t.guildId, t.day, t.discordUserId] })],
+);
+
+/** Bot usage log for the admin page (pruned after 90 days). */
+export const discordEvent = sqliteTable(
+  "discord_event",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    guildId: text("guild_id"),
+    discordUserId: text("discord_user_id"),
+    kind: text("kind").notNull(),
+    detail: text("detail", { mode: "json" }).$type<Record<string, unknown>>(),
+    createdAt: ts("created_at").notNull().default(now),
+  },
+  (t) => [index("discord_event_created_idx").on(t.createdAt), index("discord_event_guild_idx").on(t.guildId, t.createdAt)],
+);

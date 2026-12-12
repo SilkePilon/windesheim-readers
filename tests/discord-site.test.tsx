@@ -329,7 +329,8 @@ describe("discord helpers", () => {
     }
     expect(loginReturnPath(null, q(""))).toBe("/");
     // Never a raw API URL, nor the OAuth result page (the server's /start refuses those too).
-    for (const bad of ["/api/me/discord", "/api", "/api?x=1", "/api/discord/oauth/start?intent=roles", "/discord/connected?status=ok&intent=roles", "/discord/connected"]) {
+    // Also spelled so that the browser or the server reads it as one (dot segments, escapes).
+    for (const bad of ["/api/me/discord", "/api", "/api?x=1", "/api/discord/oauth/start?intent=roles", "/discord/connected?status=ok&intent=roles", "/discord/connected", "/./api/me/discord", "/x/../api/me", "/%61pi/me/discord", "/API/me/discord", "/discord/%63onnected?status=ok"]) {
       expect(loginReturnPath(null, q(`from=${encodeURIComponent(bad)}`))).toBe("/");
       expect(returnPath({ from: bad })).toBe("/");
     }

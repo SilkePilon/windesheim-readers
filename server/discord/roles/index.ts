@@ -56,7 +56,9 @@ async function readApp(timeoutMs?: number): Promise<string | null> {
  */
 export async function refreshAppInfo(timeoutMs?: number, maxAgeMs = 0): Promise<boolean> {
   if (maxAgeMs > 0 && Date.now() - appAskedAt < maxAgeMs) return app !== null;
-  return (await readApp(timeoutMs)) === null && app !== null;
+  const unread = await readApp(timeoutMs);
+  if (unread) recordError("linked roles", new Error(`reading the application failed (${unread})`));
+  return unread === null && app !== null;
 }
 
 /** A setup round that couldn't finish (Discord down) is tried again this much later, until it does. */

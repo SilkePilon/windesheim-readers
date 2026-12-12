@@ -70,6 +70,8 @@ interface Checkpoint {
   names: Map<string, string>;
   replies: Map<string, ButtonInteraction>;
   done: () => void;
+  /** Time is up: later clicks are refused, so the reveal grades and draws exactly what it counted. */
+  closed: boolean;
 }
 
 interface ListenSession {
@@ -359,7 +361,7 @@ async function runCheckpoint(s: ListenSession) {
   if (!q || (q.data.type !== "mc" && q.data.type !== "tf")) return;
   const c = copy(s.loc);
   const token = Date.now().toString(36);
-  const cp: Checkpoint = { token, questionId: q.id, message: null, answers: new Map(), names: new Map(), replies: new Map(), done: () => {} };
+  const cp: Checkpoint = { token, questionId: q.id, message: null, answers: new Map(), names: new Map(), replies: new Map(), done: () => {}, closed: false };
   const endsAt = Date.now() + CHECKPOINT_SECONDS * 1000;
   // Wait for the time, or until everyone in the channel answered (or stop/next/prev). Set up
   // first, so those take effect while the question is still being posted or spoken.
@@ -396,17 +398,19 @@ async function runCheckpoint(s: ListenSession) {
       .catch((err) => recordError("checkpoint speech", err));
   }
   await waited;
+  cp.closed = true;
   s.voice.stop();
-  // Reveal and award.
-  const correctIds = [...cp.answers].filter(([, at]) => at === opts.right).map(([id]) => id);
+  // Reveal and award, all from one snapshot of the answers.
+  const entries = [...cp.answers];
+  const correctIds = entries.filter(([, at]) => at === opts.right).map(([id]) => id);
   const links = linkedUsers(correctIds);
   for (const uid of links.values()) await award(uid, CHECKPOINT_XP, "discord_checkpoint").catch(() => {});
-  const everyone = await people([...cp.answers.keys()].map((id) => ({ id: `discord:${id}`, name: cp.names.get(id) ?? "" })));
+  const everyone = await people(entries.map(([id]) => ({ id: `discord:${id}`, name: cp.names.get(id) ?? "" })));
   const picks: Person[][] = opts.options.map(() => []);
-  [...cp.answers].forEach(([, at], k) => picks[at]?.push(everyone[k]!));
+  entries.forEach(([, at], k) => picks[at]?.push(everyone[k]!));
   try {
     const scene = await revealScene(
-      { theme: "checkpoint", title: c.listen.checkpoint, chips: [], prompt: q.prompt, options: opts.options, shapes: opts.shapes, correct: [opts.right], picks, summary: c.listen.cpAnswers(correctIds.length, cp.answers.size) },
+      { theme: "checkpoint", title: c.listen.checkpoint, chips: [], prompt: q.prompt, options: opts.options, shapes: opts.shapes, correct: [opts.right], picks, summary: c.listen.cpAnswers(correctIds.length, entries.length) },
       s.loc,
     );
     await cp.message.edit(sceneEdit({ scene, blocks: d.explanation ? [quoteBlock(d.explanation)] : [] }));
@@ -635,7 +639,7 @@ export async function onListenButton(i: ButtonInteraction, ctx: Ctx, args: strin
 
   if (action === "ans") {
     const cp = s.checkpoint;
-    if (!cp || cp.token !== token) return i.reply(note("timer", c.battle.notNow, { ephemeral: true }));
+    if (!cp || cp.token !== token || cp.closed) return i.reply(note("timer", c.battle.notNow, { ephemeral: true }));
     if (cp.answers.has(ctx.me.discordId)) return i.reply(note("timer", c.battle.already, { ephemeral: true }));
     const q = db.select().from(schema.question).where(eq(schema.question.id, cp.questionId)).get();
     if (!q || (q.data.type !== "tf" && q.data.type !== "mc")) return i.deferUpdate();

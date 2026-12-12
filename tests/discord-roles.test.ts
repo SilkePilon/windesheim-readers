@@ -879,6 +879,18 @@ describe("unlinking", () => {
     }
   });
 
+  test("a 401 on the clear (the app was already removed in Discord) is not an error", async () => {
+    user("dr-rosa");
+    identity.linkDiscordAccount("dr-rosa", { id: "4060", username: "rosa_dc" });
+    seedRow("4060", "dr-rosa", "rosa");
+    fakeDiscord({ [`PUT ${PUSH}`]: () => Response.json({ message: "401: Unauthorized", code: 0 }, { status: 401 }), [`POST ${REVOKE}`]: () => Response.json({}) });
+    const since = Date.now();
+    expect(identity.unlinkDiscord("4060")).toBe(true);
+    await until(() => !oauthRow("4060"));
+    expect(pushes()).toHaveLength(1);
+    expect(recentErrors().filter((e) => e.at >= since && e.where === "roles drop")).toEqual([]);
+  });
+
   test("unlink drops the role connection", async () => {
     identity.linkDiscordAccount(ids.finn, { id: "4030", username: "finn_dc" });
     seedRow("4030", ids.finn, "finn");
@@ -898,5 +910,20 @@ describe("unlinking", () => {
     expect(identity.unlinkDiscord("4031")).toBe(true);
     await until(() => !oauthRow("4031"));
     expect(pushes().map((c) => c.auth)).toEqual(["Bearer at-finn", "Bearer at-finn2"]);
+  });
+});
+
+describe("admin page", () => {
+  test("a failed read of the application is logged with Discord's answer", async () => {
+    // 502: no other test here makes Discord answer that, so the newest entry can only be this one.
+    fakeDiscord({ "GET /api/v10/applications/@me": () => new Response("bad gateway", { status: 502 }) });
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await roles.refreshAppInfo()).toBe(false);
+      expect(recentErrors()[0]).toMatchObject({ where: "linked roles" });
+      expect(recentErrors()[0]!.message).toContain("reading the application failed (502)");
+    } finally {
+      quiet.mockRestore();
+    }
   });
 });

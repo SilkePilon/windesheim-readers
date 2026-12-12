@@ -40,7 +40,7 @@ An admin uploads a reader PDF. The AI splits it into one lesson per paragraph an
   - **Daily question** (`/daily`): one question a day in a chosen channel, with a daily streak. `/daily` opens a form for the channel and hour.
   - **Mistake review**: after a quiz or battle, a button walks through what you got wrong and can turn it into flashcards.
   - **Pictures and icons**: questions, reveals, lobbies, podiums, profiles and the player panel are pictures drawn on the server, each with alt text. The bot uploads its own icon set (answer shapes and button icons) as application emoji and sets its own profile banner; both fall back quietly if Discord refuses.
-  - **Linked Roles**: server admins can make roles such as "Level 5+" that Discord grants and removes from five values: the student's level, XP, day streak, number of badges, and whether they signed up with a Windesheim email address. The same OAuth flow links an account in one click.
+  - **Linked Roles**: server admins can make roles such as "Level 5+" that Discord grants and removes from five values: the student's level, XP, day streak, number of badges, and whether they signed up with an allowed email address (Windesheim by default, see `ALLOWED_EMAIL_DOMAINS`). The same OAuth flow links an account in one click.
 - **Link previews**: links pasted in Discord, WhatsApp, Slack, Teams or iMessage show a themed card. A battle link shows a live invite with the room code, host, lesson, player count, status and settings (never player names), rendered on the server with satori and resvg.
 
 **For admins**

@@ -142,7 +142,8 @@ async function dropNow(discordUserId: string) {
     const access = await accessToken(row);
     if (access && app) {
       const res = await putConnection(app, access, { metadata: {} });
-      if (!res?.ok) recordError("roles drop", new Error(`Discord role clear failed (${res?.status ?? "unreachable"})`));
+      // A 401: the student already removed the app in Discord, so there is nothing left to clear.
+      if (!res || (!res.ok && res.status !== 401)) recordError("roles drop", new Error(`Discord role clear failed (${res?.status ?? "unreachable"})`));
     }
     // A refresh above replaced the tokens.
     const current = rowOf(discordUserId);

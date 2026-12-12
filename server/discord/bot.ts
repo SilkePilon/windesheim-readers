@@ -24,6 +24,7 @@ import { stopAllBattles } from "./handlers/battle";
 import { stopAllListens } from "./handlers/listen";
 import { destroyAllVoices } from "./voice/guild-voice";
 import { sweepSpeechCache } from "./voice/tts";
+import { startRoles, syncRoles } from "./roles";
 
 export type BotState = "off" | "starting" | "online" | "reconnecting" | "error";
 
@@ -156,6 +157,8 @@ export async function startBot(): Promise<Status> {
     } catch (err) {
       recordError("command sync", err);
     }
+    // Linked Roles: metadata, verification URL and the redirects the owner added.
+    void syncRoles(ready.application.id).catch((err) => recordError("linked roles", err));
     startDailyScheduler();
     console.log(`[discord] online as ${ready.user.tag} in ${ready.guilds.cache.size} servers`);
   });
@@ -250,6 +253,7 @@ export function botStatus() {
 /** Called once when the website starts: brings the bot up when it is enabled. Never throws. */
 export function bootBot() {
   if (process.env.NODE_ENV === "test") return;
+  startRoles();
   void startBot().catch((err) => recordError("boot", err));
 }
 

@@ -1,11 +1,14 @@
 // Who is this Discord user on the site? Linked accounts play as themselves (XP, streaks);
 // everyone else plays as a guest. Linking: /link gives a one-time code that the logged-in
-// student confirms on the site (/discord/link?code=…).
+// student confirms on the site (/discord/link?code=…), or one click on the site (OAuth, see
+// roles/). Every unlink also ends the account's Linked Roles.
 import { eq, lt } from "drizzle-orm";
 import { randomInt } from "node:crypto";
 import { db, schema } from "../db";
 import { displayName } from "../middleware";
 import type { Participant } from "../live/battle";
+import { recordError } from "./events";
+import { dropRoles } from "./roles/push";
 
 export interface DiscordUserLike {
   id: string;
@@ -85,35 +88,73 @@ export function peekLinkCode(raw: string, now = Date.now()) {
   return row;
 }
 
+// ---------- linking ----------
+
+export interface DiscordAccount extends DiscordUserLike {
+  avatar?: string | null;
+  locale?: string | null;
+}
+export type LinkStatus = "linked" | "replaced" | "same" | "taken";
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** A Discord account that is no longer linked loses its Linked Roles (in the background). */
+const releaseRoles = (discordId: string) => void dropRoles(discordId).catch((err) => recordError("roles drop", err));
+
+/**
+ * A site user has at most one Discord account and the other way round: linking a new one
+ * replaces the old link (`previous`); a Discord account linked to someone else is refused.
+ */
+function link(tx: Tx, userId: string, d: DiscordUserLike): { status: LinkStatus; previous?: string } {
+  const owner = tx.select().from(schema.discordLink).where(eq(schema.discordLink.discordUserId, d.id)).get();
+  if (owner && owner.userId !== userId) return { status: "taken" };
+  if (owner) {
+    tx.update(schema.discordLink).set({ discordName: discordName(d) }).where(eq(schema.discordLink.discordUserId, d.id)).run();
+    return { status: "same" };
+  }
+  const previous = tx.select().from(schema.discordLink).where(eq(schema.discordLink.userId, userId)).get();
+  if (previous) tx.delete(schema.discordLink).where(eq(schema.discordLink.userId, userId)).run();
+  tx.insert(schema.discordLink).values({ discordUserId: d.id, userId, discordName: discordName(d) }).run();
+  return previous ? { status: "replaced", previous: previous.discordUserId } : { status: "linked" };
+}
+
+/** Link a Discord account to this site user (one-click linking), with the rules of /link. */
+export function linkDiscordAccount(userId: string, d: DiscordAccount): { status: LinkStatus; previous?: string } {
+  const res = db.transaction((tx) => link(tx, userId, d));
+  if (res.previous) releaseRoles(res.previous);
+  return res;
+}
+
 export type ConfirmResult =
   | { ok: true; discordName: string; discordUserId: string }
   | { ok: false; error: "INVALID_CODE" | "DISCORD_TAKEN" };
 
-/**
- * Link the code's Discord account to this site user. A user has at most one Discord account:
- * linking a new one replaces the old link. A Discord account linked to someone else is refused.
- */
+/** Link the code's Discord account to this site user (see `link` for the rules). */
 export function confirmLinkCode(raw: string, userId: string, now = Date.now()): ConfirmResult {
-  return db.transaction((tx) => {
+  let previous: string | undefined;
+  const res = db.transaction((tx): ConfirmResult => {
     const code = normalizeCode(raw);
     const row = tx.select().from(schema.discordLinkCode).where(eq(schema.discordLinkCode.code, code)).get();
-    if (!row || row.expiresAt.getTime() < now) return { ok: false, error: "INVALID_CODE" } as const;
-    const other = tx.select().from(schema.discordLink).where(eq(schema.discordLink.discordUserId, row.discordUserId)).get();
-    if (other && other.userId !== userId) return { ok: false, error: "DISCORD_TAKEN" } as const;
+    if (!row || row.expiresAt.getTime() < now) return { ok: false, error: "INVALID_CODE" };
+    const linked = link(tx, userId, { id: row.discordUserId, username: row.discordName });
+    if (linked.status === "taken") return { ok: false, error: "DISCORD_TAKEN" };
     tx.delete(schema.discordLinkCode).where(eq(schema.discordLinkCode.code, code)).run();
-    tx.delete(schema.discordLink).where(eq(schema.discordLink.userId, userId)).run();
-    tx.delete(schema.discordLink).where(eq(schema.discordLink.discordUserId, row.discordUserId)).run();
-    tx.insert(schema.discordLink).values({ discordUserId: row.discordUserId, userId, discordName: row.discordName }).run();
-    return { ok: true, discordName: row.discordName, discordUserId: row.discordUserId } as const;
+    previous = linked.previous;
+    return { ok: true, discordName: row.discordName, discordUserId: row.discordUserId };
   });
+  if (previous) releaseRoles(previous);
+  return res;
 }
 
 export function unlinkDiscord(discordId: string) {
-  return db.delete(schema.discordLink).where(eq(schema.discordLink.discordUserId, discordId)).returning().all().length > 0;
+  const removed = db.delete(schema.discordLink).where(eq(schema.discordLink.discordUserId, discordId)).returning().all().length > 0;
+  if (removed) releaseRoles(discordId);
+  return removed;
 }
 
 export function unlinkUser(userId: string) {
-  return db.delete(schema.discordLink).where(eq(schema.discordLink.userId, userId)).returning().all()[0] ?? null;
+  const removed = db.delete(schema.discordLink).where(eq(schema.discordLink.userId, userId)).returning().all()[0] ?? null;
+  if (removed) releaseRoles(removed.discordUserId);
+  return removed;
 }
 
 export function linkForUser(userId: string) {

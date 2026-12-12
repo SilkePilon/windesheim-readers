@@ -18,7 +18,9 @@ import { setClient } from "./client";
 import { commandDefinitions } from "./commands";
 import { handleInteraction } from "./interactions";
 import { listGuilds, markGuildInactive, upsertGuild } from "./guilds";
+import { syncEmojis } from "./emoji/sync";
 import { logEvent, pruneEvents, recordError } from "./events";
+import { setCommandIds } from "./ui";
 import { startDailyScheduler, stopDailyScheduler } from "./handlers/daily";
 import { stopAllBattles } from "./handlers/battle";
 import { stopAllListens } from "./handlers/listen";
@@ -77,14 +79,19 @@ async function syncCommands(c: Client) {
   if (!appId) return;
   const defs = commandDefinitions();
   const hash = createHash("sha1").update(JSON.stringify(defs)).digest("hex");
-  if (getCommandsHash() === hash) return;
+  if (getCommandsHash() === hash) {
+    // Unchanged: still learn the ids so cmd() can write clickable mentions.
+    setCommandIds((await c.rest.get(Routes.applicationCommands(appId))) as RESTGetAPIApplicationCommandsResult);
+    return;
+  }
   const existing = (await c.rest.get(Routes.applicationCommands(appId))) as RESTGetAPIApplicationCommandsResult;
   // Discord refuses a bulk overwrite that drops the Activity's entry point ("Launch").
   const entry = existing.find((x) => x.type === ApplicationCommandType.PrimaryEntryPoint);
   const body = entry
     ? [...defs, { name: entry.name, type: entry.type, description: entry.description, handler: (entry as { handler?: number }).handler ?? 2, integration_types: entry.integration_types, contexts: entry.contexts }]
     : defs;
-  await c.rest.put(Routes.applicationCommands(appId), { body });
+  const registered = (await c.rest.put(Routes.applicationCommands(appId), { body })) as RESTGetAPIApplicationCommandsResult;
+  setCommandIds(registered);
   setCommandsHash(hash);
   console.log(`[discord] registered ${defs.length} commands`);
 }
@@ -156,6 +163,7 @@ export async function startBot(): Promise<Status> {
     } catch (err) {
       recordError("command sync", err);
     }
+    void syncEmojis(ready);
     startDailyScheduler();
     console.log(`[discord] online as ${ready.user.tag} in ${ready.guilds.cache.size} servers`);
   });

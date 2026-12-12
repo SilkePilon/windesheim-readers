@@ -1,0 +1,210 @@
+// "Review your mistakes": what a player got wrong in a battle or quiz, kept in memory only
+// (never written to question_result) and shown as text plus a Leitner mini-round.
+import type { QuizSession } from "./handlers/quiz";
+import { SessionStore } from "./context";
+import { shapesFor, type ShapeName } from "./shapes";
+
+export interface Mistake {
+  prompt: string;
+  given: string | null;
+  givenShape: ShapeName | null;
+  right: string;
+  rightShape: ShapeName | null;
+  explanation: string | null;
+}
+
+/** The question the battle board holds for the current question. `answer` is the option index (mc) or true = Waar (tf). */
+export interface BattleQuestionView {
+  prompt: string;
+  type: string;
+  options?: string[];
+  answer: unknown;
+  explanation?: string | null;
+}
+
+const TRUE_LABEL = "Waar";
+const FALSE_LABEL = "Niet waar";
+const REVIEW_MS = 30 * 60_000;
+/** A battle that never reports its end is dropped after this long without a reveal. */
+const STALE_MS = 6 * 60 * 60_000;
+
+function optionOf(view: BattleQuestionView, value: unknown): { text: string; shape: ShapeName | null } | null {
+  if (view.type === "tf") {
+    if (typeof value !== "boolean") return null;
+    return { text: value ? TRUE_LABEL : FALSE_LABEL, shape: shapesFor("tf", 2)[value ? 0 : 1]! };
+  }
+  const options = view.options ?? [];
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= options.length) return null;
+  return { text: options[value]!, shape: shapesFor("mc", options.length)[value] ?? null };
+}
+
+interface BattleEntry {
+  title: string;
+  played: Set<string>;
+  mistakes: Map<string, Mistake[]>;
+  touched: number;
+  endedAt: number | null;
+}
+
+export function createBattleReviews(now: () => number = Date.now) {
+  const battles = new Map<string, BattleEntry>();
+
+  function sweep() {
+    const t = now();
+    for (const [code, b] of battles) {
+      if (b.endedAt != null ? t - b.endedAt > REVIEW_MS : t - b.touched > STALE_MS) battles.delete(code);
+    }
+  }
+
+  return {
+    reveal(code: string, title: string, question: BattleQuestionView, results: Record<string, { answer: unknown; correct: boolean } | null>, playerIds: string[]) {
+      sweep();
+      let b = battles.get(code);
+      if (!b) battles.set(code, (b = { title, played: new Set(), mistakes: new Map(), touched: now(), endedAt: null }));
+      b.title = title;
+      b.touched = now();
+      const right = optionOf(question, question.answer);
+      for (const id of playerIds) {
+        b.played.add(id);
+        const r = results[id] ?? null;
+        if (r?.correct) continue;
+        const given = r ? optionOf(question, r.answer) : null;
+        const list = b.mistakes.get(id) ?? [];
+        list.push({
+          prompt: question.prompt,
+          given: given?.text ?? (r ? String(r.answer) : null),
+          givenShape: given?.shape ?? null,
+          right: right?.text ?? String(question.answer),
+          rightShape: right?.shape ?? null,
+          explanation: question.explanation?.trim() || null,
+        });
+        b.mistakes.set(id, list);
+      }
+    },
+    /** Starts the 30-minute lifetime. */
+    end(code: string) {
+      const b = battles.get(code);
+      if (b) b.endedAt = now();
+    },
+    get(code: string, participantId: string): { title: string; items: Mistake[]; played: boolean } | null {
+      sweep();
+      const b = battles.get(code);
+      if (!b) return null;
+      return { title: b.title, items: [...(b.mistakes.get(participantId) ?? [])], played: b.played.has(participantId) };
+    },
+  };
+}
+
+export const battleReviews = createBattleReviews();
+
+export const reviews = new SessionStore<{ ownerDiscordId: string; title: string; items: Mistake[]; createdAt: number }>(REVIEW_MS);
+
+/** The wrong answers of a finished (or running) quiz session, in question order. */
+export function quizMistakes(s: QuizSession): Mistake[] {
+  const out: Mistake[] = [];
+  s.questions.forEach((q, i) => {
+    if (s.results[i] !== false) return;
+    const d = q.data;
+    const given = s.answers[i] ?? null;
+    const explanation = "explanation" in d && d.explanation.trim() ? d.explanation.trim() : null;
+    if (d.type === "mc") {
+      const text = given == null ? null : given.replace(/^[A-Z]\.\s+/, "");
+      const idx = text == null ? -1 : d.options.indexOf(text);
+      const shapes = shapesFor("mc", d.options.length);
+      out.push({ prompt: q.prompt, given: text, givenShape: idx >= 0 ? (shapes[idx] ?? null) : null, right: d.options[d.answer] ?? "", rightShape: shapes[d.answer] ?? null, explanation });
+    } else if (d.type === "tf") {
+      // A wrong true/false answer is always the opposite of the right one.
+      const shapes = shapesFor("tf", 2);
+      out.push({
+        prompt: q.prompt,
+        given: given == null ? null : d.answer ? FALSE_LABEL : TRUE_LABEL,
+        givenShape: given == null ? null : shapes[d.answer ? 1 : 0]!,
+        right: d.answer ? TRUE_LABEL : FALSE_LABEL,
+        rightShape: shapes[d.answer ? 0 : 1]!,
+        explanation,
+      });
+    } else if (d.type === "fill") {
+      out.push({ prompt: q.prompt, given, givenShape: null, right: d.answers[0] ?? "", rightShape: null, explanation });
+    } else if (d.type === "order") {
+      // The session stores the order as "1. x · 2. y"; show it as "x → y".
+      const order = given == null ? null : given.split(" · ").map((x) => x.replace(/^\d+\.\s+/, "")).join(" → ");
+      out.push({ prompt: q.prompt, given: order, givenShape: null, right: d.items.join(" → "), rightShape: null, explanation });
+    }
+  });
+  return out;
+}
+
+const MAX_PASSES = 3;
+
+/** Leitner mini-round: "nog niet" sends a card to the back; ends when all are known or after three passes. */
+export class MistakeDeck {
+  private queue: Mistake[];
+  private left: number;
+  private _pass = 1;
+  private _known = 0;
+  readonly total: number;
+  constructor(items: Mistake[]) {
+    this.queue = [...items];
+    this.total = items.length;
+    this.left = this.queue.length;
+  }
+  get pass() {
+    return Math.min(this._pass, MAX_PASSES);
+  }
+  get known() {
+    return this._known;
+  }
+  get done() {
+    return this.queue.length === 0 || this._pass > MAX_PASSES;
+  }
+  current(): Mistake | null {
+    return this.done ? null : this.queue[0]!;
+  }
+  know() {
+    if (this.done) return;
+    this.queue.shift();
+    this._known++;
+    this.advance();
+  }
+  notYet() {
+    if (this.done) return;
+    this.queue.push(this.queue.shift()!);
+    this.advance();
+  }
+  private advance() {
+    if (--this.left > 0 || this.queue.length === 0) return;
+    this._pass++;
+    this.left = this.queue.length;
+  }
+}
+
+const MAX_ITEMS = 10;
+const MAX_CHARS = 3500;
+const MAX_EXPLANATION = 280;
+
+function clipText(s: string, n: number) {
+  return s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`;
+}
+
+/**
+ * Text blocks for the review view: the heading, then one block per mistake (at most 10 and
+ * 3500 characters in total, blocks joined by a blank line).
+ */
+export function reviewBlocks(
+  title: string,
+  items: Mistake[],
+  f: { heading: (title: string) => string; you: string; right: string; noAnswer: string; shape: (s: ShapeName | null) => string },
+): string[] {
+  const blocks = [f.heading(title)];
+  let total = blocks[0]!.length;
+  const part = (label: string, shape: ShapeName | null, text: string) => [`${label}:`, f.shape(shape), clipText(text, 200)].filter(Boolean).join(" ");
+  for (const m of items.slice(0, MAX_ITEMS)) {
+    const lines = [`**${clipText(m.prompt, 300)}**`, part(f.you, m.givenShape, m.given ?? f.noAnswer), part(f.right, m.rightShape, m.right)];
+    if (m.explanation) lines.push(`-# ${clipText(m.explanation.replace(/\s+/g, " "), MAX_EXPLANATION)}`);
+    const block = lines.join("\n");
+    if (total + 2 + block.length > MAX_CHARS) break;
+    blocks.push(block);
+    total += 2 + block.length;
+  }
+  return blocks;
+}

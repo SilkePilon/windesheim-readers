@@ -29,7 +29,7 @@ type Question = typeof schema.question.$inferSelect;
 const QUIZ_TYPES = ["mc", "tf", "fill", "order"] as const;
 const QUIZ_LENGTH = 5;
 
-interface QuizSession {
+export interface QuizSession {
   createdAt: number;
   discordId: string;
   lesson: ScopedLesson;

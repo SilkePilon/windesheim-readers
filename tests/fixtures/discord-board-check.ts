@@ -12,8 +12,10 @@ const { copy } = await import("../../server/discord/i18n");
 
 db.insert(schema.reader).values({ id: "r", title: "R", fileName: "r.pdf", status: "ready", published: true }).run();
 db.insert(schema.lesson).values({ id: "l", readerId: "r", code: "1.1A", title: "L", week: 1, position: 0, startPage: 1, endPage: 2, status: "ready" }).run();
+// Eight options: more than there are answer shapes (six).
+const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
 for (let i = 0; i < 5; i++)
-  db.insert(schema.question).values({ id: `q${i}`, lessonId: "l", type: "mc", prompt: `Q${i}`, data: { type: "mc", options: ["a", "b", "c", "d"], answer: 1, explanation: "" } }).run();
+  db.insert(schema.question).values({ id: `q${i}`, lessonId: "l", type: "mc", prompt: `Q${i}`, data: { type: "mc", options: eight, answer: 1, explanation: "" } }).run();
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn: () => boolean, ms = 5000) => {
@@ -24,33 +26,47 @@ const until = async (fn: () => boolean, ms = 5000) => {
   }
 };
 
-/** Every button custom id in a Components V2 message body (builders or plain JSON). */
-function buttonIds(body: { components?: unknown[] }) {
-  const ids: string[] = [];
+type Body = { components?: unknown[]; content?: string };
+/** Every component of a Components V2 message body (builders or plain JSON). */
+function nodes(body: Body) {
+  const out: Record<string, any>[] = [];
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) return n.forEach(walk);
     if (!n || typeof n !== "object") return;
-    const o = n as Record<string, unknown>;
-    if (o.type === 2 && typeof o.custom_id === "string") ids.push(o.custom_id);
+    const o = n as Record<string, any>;
+    if (typeof o.type === "number") out.push(o);
     Object.values(o).forEach(walk);
   };
   walk((body.components ?? []).map((c) => (typeof (c as { toJSON?: unknown }).toJSON === "function" ? (c as { toJSON(): unknown }).toJSON() : c)));
-  return ids;
+  return out;
 }
+const buttonIds = (body: Body) => nodes(body).filter((o) => o.type === 2 && typeof o.custom_id === "string").map((o) => o.custom_id as string);
+const textOf = (body: Body) => [body.content ?? "", ...nodes(body).filter((o) => o.type === 10).map((o) => String(o.content))].join("\n");
 
-let code = "";
-/** The room state when each board was sent, with its buttons. */
-const boards: { state: string; ids: string[] }[] = [];
+type Board = { state: string; ids: string[]; rows: number[]; answerEmoji: boolean; text: string };
 /** What Discord sends back for an edit: the message, its picture resolved to an attachment. */
 const message = { components: [{ type: 12, items: [{ media: { url: "attachment://scene.png", attachment_id: "1" } }] }] };
-const record = async (body: { components?: unknown[] }) => {
-  boards.push({ state: code ? (battle.getRoom(code)?.state() ?? "gone") : "lobby", ids: buttonIds(body) });
+/** Records every board of a battle with the room state at that moment. */
+const recorder = (list: Board[], codeOf: () => string) => async (body: Body) => {
+  const all = nodes(body);
+  list.push({
+    state: codeOf() ? (battle.getRoom(codeOf())?.state() ?? "gone") : "lobby",
+    ids: buttonIds(body),
+    rows: all.filter((o) => o.type === 1).map((o) => (o.components ?? []).length),
+    answerEmoji: all.filter((o) => o.type === 2 && String(o.custom_id).startsWith("wr:battle:ans:")).every((o) => !!o.emoji?.name),
+    text: textOf(body),
+  });
   return message;
 };
+
+let code = "";
+const boards: Board[] = [];
+const record = recorder(boards, () => code);
 // The /battle command after deferReply: the board is its (edited) reply.
 const command = { deferred: true, replied: false, reply: record, editReply: record, fetchReply: async () => ({ edit: record }) };
 
-const host = { id: "discord:111", name: "Host", guest: true };
+// Markdown in a name must show as typed.
+const host = { id: "discord:111", name: "Host_*x*", guest: true };
 const player = { id: "discord:222", name: "Player", guest: true };
 const ctxOf = (p: typeof host, discordId: string) => ({
   me: { discordId, userId: null, name: p.name, isAdmin: false, locale: null, participant: p },
@@ -60,9 +76,26 @@ const ctxOf = (p: typeof host, discordId: string) => ({
   guildLoc: "nl" as const,
 });
 const press = (customId: string) => {
-  const notes: unknown[] = [];
-  return { notes, i: { customId, memberPermissions: { has: () => false }, deferUpdate: async () => {}, reply: async (b: unknown) => void notes.push(b) } };
+  const notes: Body[] = [];
+  return { notes, i: { customId, memberPermissions: { has: () => false }, deferUpdate: async () => {}, reply: async (b: Body) => void notes.push(b) } };
 };
+/** Each player's "Jouw spel" panel, as the texts it showed. */
+const panels = new Map<string, string[]>();
+/** An answer click: the player's first one gets their panel as its reply, later ones edit it. */
+async function answer(p: typeof host, discordId: string, battleCode: string, index: number, option: number) {
+  const shown = panels.get(p.id) ?? [];
+  panels.set(p.id, shown);
+  const i = {
+    customId: `wr:battle:ans:${battleCode}:${index}:${option}`,
+    memberPermissions: { has: () => false },
+    deferUpdate: async () => {},
+    reply: async (b: Body) => void shown.push(textOf(b)),
+    editReply: async (b: Body) => (shown.push(textOf(b)), {}),
+  };
+  await onBattleButton(i as never, ctxOf(p, discordId) as never, ["ans", battleCode, String(index), String(option)]);
+}
+const lastPanel = (p: typeof host) => panels.get(p.id)?.at(-1) ?? "";
+const placeLine = copy("nl").battle.place(1).replace(/\d+e$/, ""); // "Je staat nu "
 
 const res = await startBattle({
   guildId: "g1",
@@ -82,20 +115,30 @@ const stopId = `wr:battle:stop:${code}`;
 const out: Record<string, unknown> = {};
 
 battle.joinRoom(code, player);
+out.hostNameEscaped = boards.some((b) => b.state === "lobby" && b.text.includes("Host\\_\\*x\\*") && !b.text.includes("Host_*x*"));
 battle.startRoom(code);
 await until(() => boards.some((b) => b.state === "question"));
 out.questionHasStop = boards.find((b) => b.state === "question")!.ids.includes(stopId);
+// Eight options: one button per shape, at most five to a row, each with its shape.
+const questionBoards = () => boards.filter((b) => b.state === "question");
+out.answerButtons = Math.max(...questionBoards().map((b) => b.ids.filter((id) => id.startsWith(`wr:battle:ans:${code}:`)).length));
+out.answerRowsOk = questionBoards().every((b) => b.rows.every((n) => n <= 5));
+out.answerEmoji = questionBoards().every((b) => b.answerEmoji);
 
-// Both answer: the reveal follows at once.
-battle.submitAnswer(code, host.id, 0, 1);
-battle.submitAnswer(code, player.id, 0, 0);
+// Both answer with the buttons (each gets a panel): the reveal follows at once.
+await answer(host, "111", code, 0, 1);
+await answer(player, "222", code, 0, 0);
 await until(() => boards.some((b) => b.state === "reveal"));
 out.revealHasStop = boards.find((b) => b.state === "reveal")!.ids.includes(stopId);
+// "Tussenstand" on (the default): the reveal offers the full standings and the panel says your place.
+await until(() => lastPanel(host).includes("+"));
+out.standings = { on: { rankButton: boards.find((b) => b.state === "reveal")!.ids.includes(`wr:battle:rank:${code}`), place: lastPanel(host).includes(placeLine) } };
 
 // A player who isn't the host (and can't manage the server) can't stop it…
 const byPlayer = press(stopId);
 await onBattleButton(byPlayer.i as never, ctxOf(player, "222") as never, ["stop", code]);
 out.playerRefused = battle.getRoom(code) !== null && byPlayer.notes.length === 1;
+out.refusalEscaped = String(byPlayer.notes[0]?.content).includes("Host\\_\\*x\\*");
 
 // …the host can, mid-game.
 const byHost = press(stopId);
@@ -144,6 +187,39 @@ await onBattleModal(submit as never, other as never, formJson.custom_id.split(":
 const second = liveBattles().find((b) => b.channelId === "c2")!.code;
 out.defaultSeconds = (battle.getRoom(second)!.snapshot().settings as { questionSeconds: number }).questionSeconds;
 battle.endRoom(second, "bot");
+
+// "Tussenstand" off: as on the site, places show only on the podium.
+let quiet = "";
+const quietBoards: Board[] = [];
+const quietRecord = recorder(quietBoards, () => quiet);
+const off = await startBattle({
+  guildId: "g1",
+  channelId: "c3",
+  host,
+  hostDiscordId: "111",
+  lessonIds: ["l"],
+  count: 5,
+  seconds: 10,
+  setup: { source: { lesson: "l" }, count: 5, seconds: 10, difficulty: "mixed", speak: false, lastDouble: false, showScoreboard: false },
+  voiceChannelId: null,
+  interaction: { deferred: true, replied: false, reply: quietRecord, editReply: quietRecord, fetchReply: async () => ({ edit: quietRecord }) } as never,
+  hostPlays: true,
+});
+if (!off.ok) throw new Error(off.error);
+quiet = off.code;
+panels.clear();
+battle.joinRoom(quiet, player);
+battle.startRoom(quiet);
+await until(() => quietBoards.some((b) => b.state === "question"));
+await answer(host, "111", quiet, 0, 1);
+await answer(player, "222", quiet, 0, 0);
+await until(() => quietBoards.some((b) => b.state === "reveal"));
+await until(() => lastPanel(host).includes("+"));
+out.standings = {
+  ...(out.standings as object),
+  off: { rankButton: quietBoards.find((b) => b.state === "reveal")!.ids.includes(`wr:battle:rank:${quiet}`), place: lastPanel(host).includes(placeLine) },
+};
+battle.endRoom(quiet, "bot");
 
 console.log(JSON.stringify(out));
 process.exit(0);

@@ -48,16 +48,20 @@ describe("battle reviews", () => {
     expect(m.right).toBe("Astronomie");
   });
 
-  test("true/false mistakes use Waar/Niet waar with their shapes", () => {
+  test("true/false mistakes keep the value and show it in the viewer's language", () => {
     const { store } = setup();
     const tf: BattleQuestionView = { prompt: "Zon is een ster", type: "tf", answer: true, explanation: "" };
     store.reveal("ABC", "T", tf, { p1: { answer: false, correct: false } }, ["p1"]);
     const m = store.get("ABC", "p1")!.items[0]!;
-    expect(m.right).toBe("Waar");
-    expect(m.rightShape).toBe("diamond");
-    expect(m.given).toBe("Niet waar");
-    expect(m.givenShape).toBe("triangle");
-    expect(m.explanation).toBeNull();
+    expect(m).toEqual({ prompt: "Zon is een ster", right: true, rightShape: "diamond", given: false, givenShape: "triangle", explanation: null });
+    const f = { heading: (t: string) => t, you: "You", right: "Right", noAnswer: "-", shape: () => "" };
+    const en = reviewBlocks("T", [m], { ...f, true: "True", false: "False" })[1]!;
+    expect(en).toContain("You: False");
+    expect(en).toContain("Right: True");
+    expect(en).not.toContain("Waar");
+    const nl = reviewBlocks("T", [m], { ...f, true: "Waar", false: "Niet waar" })[1]!;
+    expect(nl).toContain("You: Niet waar");
+    expect(nl).toContain("Right: Waar");
   });
 
   test("battle reviews expire 30 minutes after the end", () => {
@@ -184,7 +188,7 @@ describe("MistakeDeck", () => {
 });
 
 describe("reviewBlocks", () => {
-  const f = { heading: (t: string) => `## Je fouten · ${t}`, you: "Jij", right: "Goed", noAnswer: "geen antwoord", shape: (s: string | null) => (s ? `[${s}]` : "") };
+  const f = { heading: (t: string) => `## Je fouten · ${t}`, you: "Jij", right: "Goed", noAnswer: "geen antwoord", shape: (s: string | null) => (s ? `[${s}]` : ""), true: "Waar", false: "Niet waar" };
 
   test("reviewBlocks caps at 10 items and 3500 characters, clips explanations to 280", () => {
     const many: Mistake[] = Array.from({ length: 15 }, (_, i) => ({ prompt: `Vraag ${i}`, given: "fout", givenShape: "triangle", right: "goed", rightShape: "circle", explanation: "x".repeat(1000) }));

@@ -47,13 +47,14 @@ import { emo } from "../emoji";
 import { people } from "../avatars";
 import { battleReviews } from "../review";
 import { lobbyScene, podiumScene, questionScene, revealScene, type Scene } from "../scenes";
-import { shapesFor, type ShapeName } from "../shapes";
+import { capOptions, shapesFor, type ShapeName } from "../shapes";
 import { GuildVoice } from "../voice/guild-voice";
 import { speech, ttsAvailable } from "../voice/tts";
 import { readingMs } from "../voice/reading";
 import { ButtonStyle, button, cid, clip, editKeep, line, linkButton, md, note, relTime, row, sceneEdit, sceneMessage, siteUrl, type SceneMessage } from "../ui";
 import { setVoiceStatus } from "../voice-status";
 import { getClient } from "../client";
+import { failPrivately } from "./deliver";
 
 /** Pause after a reveal before the next question (the board shows a countdown). */
 const AUTO_ADVANCE_MS = 8_000;
@@ -386,10 +387,10 @@ async function picture(what: string, draw: () => Promise<Scene>): Promise<Scene 
   }
 }
 
-/** A question's answers in display order, with their shapes. True/false shows [Waar, Niet waar]. */
+/** A question's answers in display order (at most six), with their shapes. True/false shows [Waar, Niet waar]. */
 function optionsOf(q: { type: string; options?: string[] }, c: Copy): { labels: string[]; shapes: ShapeName[] } {
   if (q.type === "tf") return { labels: [c.common.true, c.common.false], shapes: shapesFor("tf", 2) };
-  const labels = q.options ?? [];
+  const labels = capOptions(q.options ?? []);
   return { labels, shapes: shapesFor("mc", labels.length) };
 }
 /** The answer value of option `i` (true/false: Waar is true). */
@@ -489,6 +490,8 @@ const againButton = (b: DiscordBattle, c: Copy) => button(cid("battle", "again",
 const reviewButton = (code: string, c: Copy) => button(cid("review", "b", code), c.battle.review, ButtonStyle.Secondary, { emoji: emo.btn("review") });
 
 const topThree = (c: Copy, ranking: Ranked[]) => ranking.slice(0, 3).map((p) => `**${md(clip(p.name, 32))}** ${c.scenes.num(p.score)}`).join(" · ");
+/** "Tussenstand na elke vraag": off means places show only on the podium, as on the site. */
+const standingsShown = (b: DiscordBattle) => b.board.room?.settings.showScoreboard !== false;
 
 interface View {
   scene: Scene | null;
@@ -516,7 +519,7 @@ async function lobbyView(b: DiscordBattle, c: Copy, ready: boolean): Promise<Vie
   const status =
     ready && b.board.countdown
       ? line(`${emo.txt("timer")} ${c.battle.startsAt(relTime(b.board.countdown.endsAt))}`)
-      : line(`${emo.txt("players")} ${c.battle.players(players.length)}`, vc && (b.speak ? c.battle.readsIn(vc) : c.battle.callIn(vc)), c.battle.hostStarts(b.hostName));
+      : line(`${emo.txt("players")} ${c.battle.players(players.length)}`, vc && (b.speak ? c.battle.readsIn(vc) : c.battle.callIn(vc)), c.battle.hostStarts(md(b.hostName)));
   const items = [button(cid("battle", "join", b.code), c.battle.join, ButtonStyle.Success, { emoji: emo.btn("join") })];
   if (!ready) items.push(button(cid("battle", "start", b.code), c.battle.start, ButtonStyle.Primary, { emoji: emo.btn("play") }));
   if (b.voiceChannelId) items.push(button(cid("battle", "activity", b.code), c.battle.openActivity, ButtonStyle.Secondary, { emoji: emo.btn("game") }));
@@ -548,10 +551,10 @@ async function revealView(b: DiscordBattle, c: Copy, q: NonNullable<BoardState["
     blocks: [
       !scene && `${emo.txt("correct")} ${c.scenes.rightAnswer(md(labels[indexOf(q.question.type, r.correctAnswer)] ?? ""))}`,
       explanation && `> ${md(clip(explanation, 600))}`,
-      b.board.room?.settings.showScoreboard !== false && r.ranking.length > 0 && `${emo.txt("crown")} ${topThree(c, r.ranking)}`,
+      standingsShown(b) && r.ranking.length > 0 && `${emo.txt("crown")} ${topThree(c, r.ranking)}`,
       !!b.board.nextAt && q.index + 1 < q.total && line(`${emo.txt("timer")} ${c.battle.nextIn(relTime(b.board.nextAt))}`),
     ],
-    rows: [row(button(cid("battle", "rank", b.code), c.battle.standings, ButtonStyle.Secondary, { emoji: emo.btn("chart") }), stopButton(b))],
+    rows: [row(...(standingsShown(b) ? [button(cid("battle", "rank", b.code), c.battle.standings, ButtonStyle.Secondary, { emoji: emo.btn("chart") })] : []), stopButton(b))],
   };
 }
 
@@ -647,7 +650,7 @@ function panelBody(b: DiscordBattle, pid: string): PanelBody {
     return {
       blocks: [
         res?.correct ? `${emo.txt("correct")} ${c.battle.right(res.points)}` : res ? `${emo.txt("wrong")} ${c.battle.wrong(right)}` : `${emo.txt("timer")} ${c.battle.missed(right)}`,
-        line(notice, me && `${c.battle.place(me.rank)}${move ? ` (${move})` : ""}`, me && (me.streak ?? 0) >= 2 && `${emo.txt("streak")} ${c.battle.streak(me.streak!)}`),
+        line(notice, standingsShown(b) && me && `${c.battle.place(me.rank)}${move ? ` (${move})` : ""}`, me && (me.streak ?? 0) >= 2 && `${emo.txt("streak")} ${c.battle.streak(me.streak!)}`),
       ].filter(Boolean),
     };
   }
@@ -675,7 +678,7 @@ function spokenText(b: DiscordBattle, index: number) {
   if (!q) return null;
   const c = copy(b.loc);
   const d = q.data;
-  const opts = d.type === "mc" ? ` ${c.battle.spokenOptions(d.options)}` : d.type === "tf" ? ` ${c.battle.spokenOptions([c.common.true, c.common.false])}` : "";
+  const opts = d.type === "mc" ? ` ${c.battle.spokenOptions(capOptions(d.options))}` : d.type === "tf" ? ` ${c.battle.spokenOptions([c.common.true, c.common.false])}` : "";
   return c.battle.spoken(index + 1, q.prompt) + opts;
 }
 
@@ -1011,7 +1014,7 @@ export async function onBattleModal(i: ModalSubmitInteraction, ctx: Ctx, args: s
     interaction: i,
     hostPlays: true,
   });
-  if (!res.ok) await i.editReply(note("wrong", res.error));
+  if (!res.ok) await failPrivately(i, res.error);
 }
 
 /** The full ranking, privately: a crown for the leader, the clicker in bold. */
@@ -1049,7 +1052,7 @@ export async function onBattleButton(i: ButtonInteraction, ctx: Ctx, args: strin
     return say("join", `${c.battle.joined}${ctx.me.userId ? "" : `\n-# ${c.common.linkHint}`}`);
   }
   if (action === "start" || action === "stop") {
-    if (!isHost && !canManage(i)) return say("crown", c.battle.onlyHost(b.hostName));
+    if (!isHost && !canManage(i)) return say("crown", c.battle.onlyHost(md(b.hostName)));
     if (action === "start") startRoom(code!);
     else endRoom(code!, "host");
     return i.deferUpdate();

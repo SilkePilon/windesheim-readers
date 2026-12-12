@@ -1,7 +1,7 @@
 // Sends a picture message within Discord's 3 s window: normally one call, and when the
 // render takes longer than ~2.5 s the click is acknowledged first and the message edited in.
 import { MessageFlags, type ButtonInteraction, type ChatInputCommandInteraction, type MessageEditOptions, type ModalSubmitInteraction } from "discord.js";
-import { sceneEdit, sceneMessage, type SceneMessage } from "../ui";
+import { note, sceneEdit, sceneMessage, type SceneMessage } from "../ui";
 
 const SLOW_MS = 2500;
 type Replyable = ChatInputCommandInteraction | ButtonInteraction | ModalSubmitInteraction;
@@ -19,4 +19,13 @@ export async function deliver(i: Replyable, mode: "update" | "reply", build: () 
   if (mode === "update") await (i as ButtonInteraction).deferUpdate();
   else await i.deferReply({ flags: MessageFlags.Ephemeral });
   return i.editReply(sceneEdit(await pending) as MessageEditOptions);
+}
+
+/**
+ * Something that was to become a public reply (a battle board, a listening panel) failed after
+ * the public deferReply: remove the "thinking…" reply and tell only the person who asked.
+ */
+export async function failPrivately(i: Replyable, text: string) {
+  await i.deleteReply().catch(() => {});
+  await i.followUp(note("wrong", text, { ephemeral: true }));
 }

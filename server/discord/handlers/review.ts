@@ -4,7 +4,7 @@
 import type { ButtonInteraction } from "discord.js";
 import { SessionStore, type Ctx } from "../context";
 import { emo } from "../emoji";
-import { battleReviews, MistakeDeck, reviewBlocks, reviews, type Mistake } from "../review";
+import { answerLabel, battleReviews, MistakeDeck, reviewBlocks, reviews, type Mistake } from "../review";
 import { cardScene } from "../scenes";
 import { ButtonStyle, button, cid, cmd, note, row, sceneEdit, sceneMessage, type SceneMessage } from "../ui";
 import { deliver } from "./deliver";
@@ -44,6 +44,8 @@ export async function onReviewButton(i: ButtonInteraction, ctx: Ctx, args: strin
     right: c.review.right,
     noAnswer: c.review.noAnswer,
     shape: (s) => (s ? emo.shapeTxt(s) : ""),
+    true: c.common.true,
+    false: c.common.false,
   });
   // The deck gets its own entry, so a battle review can be practised after its board is gone.
   const deckId = reviews.create({ ownerDiscordId: ctx.me.discordId, title, items, createdAt: Date.now() });
@@ -63,7 +65,7 @@ async function cardMessage(did: string, s: DeckSession, ctx: Ctx): Promise<Scene
     const scene = await cardScene({ side: "front", chips, front: m.prompt }, loc);
     return { scene, rows: [row(button(cid("mcards", "flip", did), c.cards.show, ButtonStyle.Primary, { emoji: emo.btn("flip") }))] };
   }
-  const scene = await cardScene({ side: "back", chips, front: m.prompt, back: m.right }, loc);
+  const scene = await cardScene({ side: "back", chips, front: m.prompt, back: answerLabel(m.right, c.common) }, loc);
   return {
     scene,
     blocks: m.explanation ? [quoteBlock(m.explanation)] : [],

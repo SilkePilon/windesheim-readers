@@ -209,6 +209,18 @@ describe("fill and order", () => {
   });
 });
 
+test("a quiz question with more than six options shows six buttons, each with its shape", async () => {
+  db.insert(schema.lesson).values({ id: "dq-l4", readerId: "dq-reader", code: "9.9E", title: "Acht", week: 1, position: 3, startPage: 1, endPage: 2, status: "ready" }).run();
+  db.insert(schema.question)
+    .values({ id: "dq-eight", lessonId: "dq-l4", type: "mc", prompt: "Acht opties", difficulty: 0, data: { type: "mc", options: ["a", "b", "c", "d", "e", "f", "g", "h"], answer: 1, explanation: "" } })
+    .run();
+  const f = fake();
+  await startQuiz(f.i, ctxFor("5200") as never, "dq-l4");
+  const answers = buttons(f.last()).filter((b) => b.custom_id?.startsWith("wr:quiz:a:"));
+  expect(answers).toHaveLength(6);
+  expect(answers.every((b) => !!b.emoji?.name)).toBe(true);
+});
+
 describe("review", () => {
   const mcq = { prompt: "Welk vak?", type: "mc", options: ["Psychologie", "Sociologie", "Astronomie", "Economie"], answer: 2, explanation: "Sterren." };
   battleReviews.reveal("TQB1", "1.1A Bedrijfskunde", mcq, { u1: { answer: 2, correct: true }, u2: { answer: 0, correct: false } }, ["u1", "u2"]);
@@ -241,6 +253,28 @@ describe("review", () => {
     const gone = fake();
     await onReviewButton(gone.i, as("discord:7003") as never, ["b", "NOPE"]);
     expect(String(gone.last().content)).toContain("niet meer beschikbaar");
+  });
+
+  test("a true/false battle mistake shows in the viewer's own language, in the review and on the card", async () => {
+    battleReviews.reveal("TQB2", "Les", { prompt: "Zon is een ster", type: "tf", answer: true, explanation: "" }, { u3: { answer: false, correct: false } }, ["u3"]);
+    const en = { ...ctxFor("7004", null, "U3"), loc: "en" as const, c: copy("en") };
+    const me = { ...en, me: { ...en.me, participant: { id: "u3", name: "U3", guest: true } } };
+    const review = fake("wr:review:b:TQB2");
+    await onReviewButton(review.i, me as never, ["b", "TQB2"]);
+    const text = texts(review.last()).join("\n");
+    expect(text).toContain("False");
+    expect(text).toContain("True");
+    expect(text).not.toContain("Waar");
+    // The practice card's back names the right answer in English too.
+    const deck = buttons(review.last()).find((b) => b.custom_id.startsWith("wr:mcards:start:"))!.custom_id.split(":")[3];
+    const start = fake();
+    await onMistakeCards(start.i, me as never, ["start", deck]);
+    const did = buttons(start.last()).find((b) => b.custom_id.startsWith("wr:mcards:flip:"))!.custom_id.split(":")[3];
+    const flip = fake();
+    await onMistakeCards(flip.i, me as never, ["flip", did]);
+    const alt = gallery(flip.last()).items[0].description;
+    expect(alt).toContain("True");
+    expect(alt).not.toContain("Waar");
   });
 
   test("a quiz review belongs to its owner and expires with a hint", async () => {

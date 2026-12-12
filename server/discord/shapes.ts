@@ -6,6 +6,9 @@ export type ShapeName = "triangle" | "diamond" | "circle" | "square" | "hexagon"
 
 export const SHAPE_ORDER: readonly ShapeName[] = ["triangle", "diamond", "circle", "square", "hexagon", "star"];
 
+/** The options a question shows: one per shape, so a question with more than six shows its first six. */
+export const capOptions = <T>(options: readonly T[]): T[] => options.slice(0, SHAPE_ORDER.length);
+
 /**
  * Shapes for a question's options, in display order. True/false shows [Waar, Niet waar]:
  * Waar is the blue diamond and Niet waar the pink triangle, like the site.

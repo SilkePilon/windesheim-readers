@@ -70,7 +70,22 @@ test("discord battle board: the host can stop it during questions and reveals", 
     const out = await new Response(proc.stdout).text();
     expect(await proc.exited, await new Response(proc.stderr).text()).toBe(0);
     const r = JSON.parse(out.trim().split("\n").pop()!);
-    expect(r).toEqual({ questionHasStop: true, revealHasStop: true, playerRefused: true, hostStopped: true, defaultSeconds: 30 });
+    expect(r).toEqual({
+      questionHasStop: true,
+      revealHasStop: true,
+      playerRefused: true,
+      hostStopped: true,
+      defaultSeconds: 30,
+      // More options than shapes: the first six, each with its shape, at most five buttons a row.
+      answerButtons: 6,
+      answerRowsOk: true,
+      answerEmoji: true,
+      // The host's name keeps its markdown characters as typed.
+      hostNameEscaped: true,
+      refusalEscaped: true,
+      // "Tussenstand" off: no "Hele stand" on reveals and no place in "Jouw spel" until the podium.
+      standings: { on: { rankButton: true, place: true }, off: { rankButton: false, place: false } },
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -189,6 +204,53 @@ describe("battle setup form", () => {
     });
     expect(readSetup(["r", "r3"], submitted({ count: "5", seconds: "10", difficulty: "easy", extras: ["showScoreboard"] })).source).toEqual({ reader: "r3" });
   });
+});
+
+// ---------- a battle that can't start ----------
+
+/** A modal submit or command after which the bot defers publicly; records what it does next. */
+function deferredClick(extra: Record<string, unknown> = {}) {
+  const calls: string[] = [];
+  const sent: { content?: string; flags?: number }[] = [];
+  const i = {
+    channelId: "c-fail",
+    deferred: false,
+    replied: false,
+    async deferReply() {
+      calls.push("deferReply");
+      this.deferred = true;
+    },
+    async editReply(b: never) {
+      calls.push("editReply");
+      sent.push(b);
+      return {};
+    },
+    async deleteReply() {
+      calls.push("deleteReply");
+    },
+    async followUp(b: never) {
+      calls.push("followUp");
+      sent.push(b);
+      return {};
+    },
+    async reply(b: never) {
+      calls.push("reply");
+      sent.push(b);
+    },
+    ...extra,
+  };
+  return { i, calls, sent };
+}
+
+test("a battle that can't start says so privately: the public reply is removed", async () => {
+  const { onBattleModal } = await import("../server/discord/handlers/battle");
+  const f = deferredClick({ member: { voice: { channelId: null } }, fields: { getRadioGroup: () => null, getCheckboxGroup: () => [], getStringSelectValues: () => [] } });
+  const ctx = { me: { discordId: "9100", userId: null, name: "Host", isAdmin: false, locale: null, participant: { id: "discord:9100", name: "Host", guest: true } }, loc: "nl", c: copy("nl"), guildId: "g-fail", guildLoc: "nl" };
+  // bf-l1 has no questions, so the room can't be made.
+  await onBattleModal(f.i as never, ctx as never, ["form", "l", "bf-l1"]);
+  expect(f.calls).toEqual(["deferReply", "deleteReply", "followUp"]);
+  expect(f.sent.at(-1)!.flags! & 64).toBe(64);
+  expect(f.sent.at(-1)!.content).toContain(copy("nl").battle.notEnough);
 });
 
 // ---------- the "Jouw spel" panel ----------

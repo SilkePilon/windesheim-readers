@@ -26,7 +26,7 @@ import { logEvent } from "../events";
 import { emo } from "../emoji";
 import { quizMistakes, reviews } from "../review";
 import { answerScene, questionScene, quizResultScene, revealScene } from "../scenes";
-import { shapesFor, type ShapeName } from "../shapes";
+import { capOptions, shapesFor, type ShapeName } from "../shapes";
 import { ButtonStyle, button, cid, clip, line, linkButton, md, note, row, siteUrl, type SceneMessage } from "../ui";
 import { deliver } from "./deliver";
 
@@ -107,9 +107,12 @@ function chipsOf(s: QuizSession, c: Copy) {
   return [c.quiz.chip(s.index + 1, s.questions.length), clip(`${s.lesson.code} ${s.lesson.title}`, 40)];
 }
 
-/** The options a choice question shows: Waar / Niet waar for true/false. */
+/** The options a choice question shows (at most six): Waar / Niet waar for true/false. */
 function choiceOf(d: QuestionData, c: Copy): { options: string[]; shapes: ShapeName[]; right: number } | null {
-  if (d.type === "mc") return { options: d.options, shapes: shapesFor("mc", d.options.length), right: d.answer };
+  if (d.type === "mc") {
+    const options = capOptions(d.options);
+    return { options, shapes: shapesFor("mc", options.length), right: d.answer };
+  }
   if (d.type === "tf") return { options: [c.common.true, c.common.false], shapes: shapesFor("tf", 2), right: d.answer ? 0 : 1 };
   return null;
 }

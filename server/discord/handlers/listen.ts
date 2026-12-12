@@ -31,11 +31,12 @@ import { copy, type Copy, type Loc } from "../i18n";
 import { linkedUsers } from "../identity";
 import { logEvent, recordError } from "../events";
 import { listenEndScene, nowPlayingScene, questionScene, revealScene, type Person, type Scene } from "../scenes";
-import { shapesFor } from "../shapes";
+import { capOptions, shapesFor } from "../shapes";
 import { GuildVoice } from "../voice/guild-voice";
 import { speech, ttsAvailable } from "../voice/tts";
 import { setVoiceStatus } from "../voice-status";
 import { ButtonStyle, button, cid, clip, editKeep, line, linkButton, md, note, relTime, row, sceneEdit, sceneMessage, siteUrl } from "../ui";
+import { failPrivately } from "./deliver";
 
 const CHECKPOINT_SECONDS = 20;
 const CHECKPOINT_XP = 5;
@@ -330,11 +331,11 @@ function pickCheckpointQuestion(s: ListenSession) {
 
 type CheckpointData = Extract<QuestionData, { type: "mc" | "tf" }>;
 
-/** The options as shown (true/false: Waar, Niet waar), the index of the right one, and each one's answer value. */
+/** The options as shown (at most six; true/false: Waar, Niet waar), the index of the right one, and each one's answer value. */
 function checkpointOptions(d: CheckpointData, c: Copy) {
-  return d.type === "mc"
-    ? { options: d.options, right: d.answer, shapes: shapesFor("mc", d.options.length), values: d.options.map((_, i) => i) }
-    : { options: [c.common.true, c.common.false], right: d.answer ? 0 : 1, shapes: shapesFor("tf", 2), values: [1, 0] };
+  if (d.type === "tf") return { options: [c.common.true, c.common.false], right: d.answer ? 0 : 1, shapes: shapesFor("tf", 2), values: [1, 0] };
+  const options = capOptions(d.options);
+  return { options, right: d.answer, shapes: shapesFor("mc", options.length), values: options.map((_, i) => i) };
 }
 
 /** The checkpoint question: gold picture, shape buttons and "Sluit <t:R>". */
@@ -383,7 +384,7 @@ async function runCheckpoint(s: ListenSession) {
   }
   s.voice.sfx("checkpoint", "now");
   if (s.speak) {
-    const said = `${q.prompt} ${d.type === "mc" ? d.options.map((o, i) => `${["A", "B", "C", "D", "E", "F"][i]}: ${o}.`).join(" ") : ""}`;
+    const said = `${q.prompt} ${d.type === "mc" ? opts.options.map((o, i) => `${["A", "B", "C", "D", "E", "F"][i]}: ${o}.`).join(" ") : ""}`;
     void speech(said, s.loc)
       .then((spoken) => {
         if (spoken && s.checkpoint === cp && !s.stopped) s.voice.mp3(spoken);
@@ -603,7 +604,7 @@ export async function onListenCommand(i: ChatInputCommandInteraction, ctx: Ctx) 
   const key = i.options.getString("source", true);
   await i.deferReply();
   const res = await startListen({ guildId: ctx.guildId, voiceChannelId: vc.id, textChannelId: i.channelId, sourceKey: key, startedBy: ctx.me.name, interaction: i });
-  if (!res.ok) await i.editReply(note("wrong", res.error));
+  if (!res.ok) await failPrivately(i, res.error);
 }
 
 /** "Listen in voice" button of /lesson. */
@@ -614,7 +615,7 @@ export async function listenFromButton(i: ButtonInteraction, ctx: Ctx, sourceKey
   if (!vc) return i.reply(note("wrong", c.common.needVoice, { ephemeral: true }));
   await i.deferReply();
   const res = await startListen({ guildId: ctx.guildId, voiceChannelId: vc.id, textChannelId: i.channelId, sourceKey, startedBy: ctx.me.name, interaction: i });
-  if (!res.ok) await i.editReply(note("wrong", res.error));
+  if (!res.ok) await failPrivately(i, res.error);
 }
 
 /** People in the channel, or server managers, may steer the player. */

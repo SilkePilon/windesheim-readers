@@ -29,7 +29,7 @@ import { copy, type Copy, type Loc } from "../i18n";
 import { logEvent, recordError } from "../events";
 import { emo } from "../emoji";
 import { questionScene, revealScene, type Scene } from "../scenes";
-import { shapesFor } from "../shapes";
+import { capOptions, shapesFor } from "../shapes";
 import { ButtonStyle, button, cid, clip, editKeep, line, md, note, relTime, row, sceneEdit, sceneMessage } from "../ui";
 
 const DAILY_XP = 10;
@@ -55,11 +55,11 @@ export interface DailyViewData {
   closesAt: number;
 }
 
-/** The options as shown (true/false: Waar, Niet waar) and the index of the right one. */
+/** The options as shown (at most six; true/false: Waar, Niet waar) and the index of the right one. */
 function optionsOf(data: DailyData, c: Copy) {
-  return data.type === "mc"
-    ? { options: data.options, right: data.answer, shapes: shapesFor("mc", data.options.length) }
-    : { options: [c.common.true, c.common.false], right: data.answer ? 0 : 1, shapes: shapesFor("tf", 2) };
+  if (data.type === "tf") return { options: [c.common.true, c.common.false], right: data.answer ? 0 : 1, shapes: shapesFor("tf", 2) };
+  const options = capOptions(data.options);
+  return { options, right: data.answer, shapes: shapesFor("mc", options.length) };
 }
 
 /** The right answer with its shape, for an ephemeral answer. */
@@ -128,7 +128,7 @@ export function viewOf(d: Daily): DailyViewData | null {
     .where(and(eq(schema.discordDailyAnswer.guildId, d.guildId), eq(schema.discordDailyAnswer.day, d.day)))
     .groupBy(schema.discordDailyAnswer.choice, schema.discordDailyAnswer.correct)
     .all();
-  const nOptions = q.data.type === "mc" ? q.data.options.length : 2;
+  const nOptions = q.data.type === "mc" ? capOptions(q.data.options).length : 2;
   const right = q.data.type === "mc" ? q.data.answer : q.data.answer ? 0 : 1;
   const counts = Array.from({ length: nOptions }, () => 0);
   for (const r of rows) {

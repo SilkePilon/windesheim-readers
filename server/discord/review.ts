@@ -4,14 +4,23 @@ import type { QuizSession } from "./handlers/quiz";
 import { SessionStore } from "./context";
 import { shapesFor, type ShapeName } from "./shapes";
 
+/**
+ * One wrong (or missing) answer. True/false answers of a battle are kept as true/false and
+ * named in the viewer's language when shown (`answerLabel`).
+ */
 export interface Mistake {
   prompt: string;
-  given: string | null;
+  given: string | boolean | null;
   givenShape: ShapeName | null;
-  right: string;
+  right: string | boolean;
   rightShape: ShapeName | null;
   explanation: string | null;
 }
+
+type TfLabels = { true: string; false: string };
+
+/** A mistake's answer as text: true/false in the viewer's language. */
+export const answerLabel = (a: string | boolean, labels: TfLabels) => (typeof a === "boolean" ? (a ? labels.true : labels.false) : a);
 
 /** The question the battle board holds for the current question. `answer` is the option index (mc) or true = Waar (tf). */
 export interface BattleQuestionView {
@@ -30,10 +39,10 @@ const REVIEW_MS = 30 * 60_000;
 /** A battle that never reports its end is dropped after this long without a reveal. */
 const STALE_MS = 6 * 60 * 60_000;
 
-function optionOf(view: BattleQuestionView, value: unknown): { text: string; shape: ShapeName | null } | null {
+function optionOf(view: BattleQuestionView, value: unknown): { text: string | boolean; shape: ShapeName | null } | null {
   if (view.type === "tf") {
     if (typeof value !== "boolean") return null;
-    return { text: value ? TRUE_LABEL : FALSE_LABEL, shape: shapesFor("tf", 2)[value ? 0 : 1]! };
+    return { text: value, shape: shapesFor("tf", 2)[value ? 0 : 1]! };
   }
   const options = view.options ?? [];
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= options.length) return null;
@@ -103,7 +112,7 @@ export const battleReviews = createBattleReviews();
 export const reviews = new SessionStore<{ ownerDiscordId: string; title: string; items: Mistake[]; createdAt: number }>(REVIEW_MS);
 
 /** The wrong answers of a finished (or running) quiz session, in question order. */
-export function quizMistakes(s: QuizSession, labels: { true: string; false: string } = { true: TRUE_LABEL, false: FALSE_LABEL }): Mistake[] {
+export function quizMistakes(s: QuizSession, labels: TfLabels = { true: TRUE_LABEL, false: FALSE_LABEL }): Mistake[] {
   const out: Mistake[] = [];
   s.questions.forEach((q, i) => {
     if (s.results[i] !== false) return;
@@ -197,13 +206,13 @@ function clipText(s: string, n: number) {
 export function reviewBlocks(
   title: string,
   items: Mistake[],
-  f: { heading: (title: string) => string; you: string; right: string; noAnswer: string; shape: (s: ShapeName | null) => string },
+  f: { heading: (title: string) => string; you: string; right: string; noAnswer: string; shape: (s: ShapeName | null) => string } & TfLabels,
 ): string[] {
   const blocks = [f.heading(title)];
   let total = blocks[0]!.length;
   const part = (label: string, shape: ShapeName | null, text: string) => [`${label}:`, f.shape(shape), clipText(text, 200)].filter(Boolean).join(" ");
   for (const m of items.slice(0, MAX_ITEMS)) {
-    const lines = [`**${clipText(m.prompt, 300)}**`, part(f.you, m.givenShape, m.given ?? f.noAnswer), part(f.right, m.rightShape, m.right)];
+    const lines = [`**${clipText(m.prompt, 300)}**`, part(f.you, m.givenShape, answerLabel(m.given ?? f.noAnswer, f)), part(f.right, m.rightShape, answerLabel(m.right, f))];
     if (m.explanation) lines.push(`-# ${clipText(m.explanation.replace(/\s+/g, " "), MAX_EXPLANATION)}`);
     const block = lines.join("\n");
     if (total + 2 + block.length > MAX_CHARS) break;

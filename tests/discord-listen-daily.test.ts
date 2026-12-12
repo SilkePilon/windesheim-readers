@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 
 runMigrations();
-const { jumpRow, panelView, checkpointView } = await import("../server/discord/handlers/listen");
-const { dailyForm, dailyPercents, dailyView, refreshDaily, viewOf } = await import("../server/discord/handlers/daily");
+const { jumpRow, panelView, checkpointView, onListenCommand } = await import("../server/discord/handlers/listen");
+const { dailyBody, dailyForm, dailyPercents, dailyView, refreshDaily, viewOf } = await import("../server/discord/handlers/daily");
 const { editKeep, resetEditKeep, sceneMessage } = await import("../server/discord/ui");
 const { setClient } = await import("../server/discord/client");
 const { copy } = await import("../server/discord/i18n");
@@ -82,6 +82,19 @@ describe("listening panel", () => {
     limits(sceneMessage(await dailyView({ ...view, closed: true, data: { ...q.data, explanation: "E".repeat(900) } }, "nl")));
   });
 
+  test("a question with more than six options shows six buttons, each with its shape", async () => {
+    const data = { type: "mc" as const, options: Array.from({ length: 8 }, (_, i) => `Optie ${i + 1}`), answer: 1, explanation: "" };
+    const daily = dailyBody({ guildId: "g", day: "2026-12-12", prompt: "P", data, lesson: null, counts: [0, 0, 0, 0, 0, 0], total: 0, correct: 0, closed: false, closesAt: Date.now() + 1e6 }, "nl");
+    const cp = await checkpointView({ guildId: "g", token: "t", q: { prompt: "P", data }, endsAt: Date.now() + 1e4, loc: "nl" });
+    for (const rows of [daily.rows, cp.rows]) {
+      const json = rows.map((r) => r.toJSON() as any);
+      const buttons = json.flatMap((r) => r.components);
+      expect(buttons).toHaveLength(6);
+      expect(buttons.every((b: any) => !!b.emoji?.name)).toBe(true);
+      expect(json.every((r) => r.components.length <= 5)).toBe(true);
+    }
+  });
+
   test("daily reveal with no answers shows 0% everywhere", async () => {
     expect(dailyPercents([0, 0, 0, 0])).toEqual([0, 0, 0, 0]);
     expect(dailyPercents([6, 3, 3])).toEqual([50, 25, 25]);
@@ -91,6 +104,39 @@ describe("listening panel", () => {
     expect(m.scene?.alt).toContain("0%");
     expect((await dailyView(view, "en")).blocks.join("\n")).toContain("Nobody answered");
   });
+});
+
+test("a listening session that can't start says so privately: the public reply is removed", async () => {
+  const calls: string[] = [];
+  const sent: { content?: string; flags?: number }[] = [];
+  const i = {
+    channelId: "c-fail",
+    member: { voice: { channel: { id: "vc-fail" } } },
+    options: { getString: () => "l:no-such-lesson" },
+    deferred: false,
+    replied: false,
+    async deferReply() {
+      calls.push("deferReply");
+      this.deferred = true;
+    },
+    async editReply(b: never) {
+      calls.push("editReply");
+      sent.push(b);
+      return {};
+    },
+    async deleteReply() {
+      calls.push("deleteReply");
+    },
+    async followUp(b: never) {
+      calls.push("followUp");
+      sent.push(b);
+      return {};
+    },
+  };
+  const ctx = { me: { discordId: "9200", userId: null, name: "Gast", isAdmin: false, locale: null, participant: { id: "discord:9200", name: "Gast", guest: true } }, loc: "nl", c: copy("nl"), guildId: "g-fail", guildLoc: "nl" };
+  await onListenCommand(i as never, ctx as never);
+  expect(calls).toEqual(["deferReply", "deleteReply", "followUp"]);
+  expect(sent.at(-1)!.flags! & 64).toBe(64);
 });
 
 describe("daily posts and answers from before v1.5", () => {

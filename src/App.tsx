@@ -27,6 +27,8 @@ const AdminUsersPage = lazy(() => import("@/pages/admin/users"));
 const AdminFeedbackPage = lazy(() => import("@/pages/admin/feedback"));
 const AdminDiscordPage = lazy(() => import("@/pages/admin/discord"));
 const DiscordLinkPage = lazy(() => import("@/pages/discord-link"));
+const DiscordRolesPage = lazy(() => import("@/pages/discord-roles"));
+const DiscordConnectedPage = lazy(() => import("@/pages/discord-connected"));
 // Dev-only art gallery; the import is dropped from production builds.
 const DevWorldPage = import.meta.env.DEV ? lazy(() => import("@/pages/dev-world")) : null;
 
@@ -60,6 +62,15 @@ export function App() {
           element={
             <Suspense fallback={<PageSpinner />}>
               <AboutPage />
+            </Suspense>
+          }
+        />
+        {/* Where Discord's consent screen ends; public, so logging out in between still shows why. */}
+        <Route
+          path="/discord/connected"
+          element={
+            <Suspense fallback={<PageSpinner />}>
+              <DiscordConnectedPage />
             </Suspense>
           }
         />
@@ -112,6 +123,7 @@ export function App() {
           <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="discord/link" element={<DiscordLinkPage />} />
+          <Route path="discord/roles" element={<DiscordRolesPage />} />
           <Route
             path="admin/*"
             element={

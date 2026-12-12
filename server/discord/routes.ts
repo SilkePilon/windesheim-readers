@@ -1,12 +1,14 @@
 // HTTP for the Discord bot: the admin control panel (/api/admin/discord), account linking
-// for students (/api/discord/link, /api/me/discord) and the Activity (/api/discord/activity).
+// for students (/api/discord/link, /api/me/discord), Linked Roles and one-click linking
+// (/api/discord/oauth) and the Activity (/api/discord/activity).
 import { Hono, type Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { ChannelType } from "discord.js";
 import { count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db";
 import { env } from "../env";
-import { requireAdmin, requireUser, type AppEnv } from "../middleware";
+import { requireAdmin, requireUser, userFromHeaders, type AppEnv } from "../middleware";
 import { RateLimiter } from "../lib/rate-limit";
 import { clientIp } from "../lib/client-ip";
 import { endRoom, siteParticipant, startRoom } from "../live/battle";
@@ -25,6 +27,21 @@ import { activeVoices } from "./voice/guild-voice";
 import { ttsAvailable } from "./voice/tts";
 import { activityLessons, exchangeCode, signActivityToken, verifyActivityToken } from "./activity";
 import { copy } from "./i18n";
+import {
+  authorizeUrl,
+  completeOAuth,
+  newState,
+  oauthReady,
+  refreshAppInfo,
+  rolesOn,
+  rolesStatus,
+  sameState,
+  signState,
+  STATE_COOKIE,
+  STATE_TTL_MS,
+  verifyState,
+  type OAuthIntent,
+} from "./roles";
 
 const snowflake = z.string().regex(/^\d{15,22}$/);
 const limited = (limiter: RateLimiter, key: string) => {
@@ -86,6 +103,8 @@ async function adminView() {
   const client = getClient();
   const linked = db.select({ n: count() }).from(schema.discordLink).get()?.n ?? 0;
   const host = publicHost();
+  // The owner may just have added the redirect URL in the Developer Portal.
+  await refreshAppInfo(4000);
   return {
     config: cfg,
     status: botStatus(),
@@ -120,6 +139,8 @@ async function adminView() {
     stats: eventStats(),
     events: recentEvents(40).map((e) => ({ ...e, createdAt: e.createdAt.getTime() })),
     errors: recentErrors(),
+    roles: rolesStatus(),
+    oauthReady: oauthReady(),
   };
 }
 
@@ -271,18 +292,67 @@ export const discordUser = new Hono<AppEnv>()
 export const meDiscord = new Hono<AppEnv>()
   .use(requireUser)
   .get("/", (c) => {
-    const link = linkForUser(c.get("user").id);
+    const userId = c.get("user").id;
+    const link = linkForUser(userId);
     const cfg = getDiscordConfig();
     return c.json({
       linked: link ? { discordName: link.discordName, linkedAt: link.linkedAt.getTime() } : null,
       botOnline: botStatus().state === "online",
       invite: cfg.enabled && cfg.clientId ? inviteUrl(cfg.clientId) : null,
+      /** Linked Roles on for the linked account. */
+      roles: !!link && rolesOn(link.discordUserId, userId),
+      /** One-click linking (OAuth) is set up. */
+      oauthReady: oauthReady(),
     });
   })
   .delete("/", (c) => {
     const removed = unlinkUser(c.get("user").id);
     if (removed) logEvent("unlink", { userId: removed.discordUserId });
     return c.json({ ok: true });
+  });
+
+// ---------- Linked Roles and one-click linking (OAuth) ----------
+
+const connectedPage = (status: "ok" | "taken" | "error" | "cancelled" | "expired") => `/discord/connected?status=${status}`;
+const stateCookie = { path: "/api/discord/oauth", httpOnly: true, sameSite: "Lax", secure: env.isProd } as const;
+
+/** Where the callback sends the browser: always a page on the site. */
+async function callbackTarget(c: Context, rawState: string | undefined) {
+  const q = c.req.query();
+  if (q.error) return connectedPage(q.error === "access_denied" ? "cancelled" : "error");
+  // Started in another browser, more than 10 minutes ago, or not by us: start again.
+  const state = rawState ? verifyState(rawState) : null;
+  if (!state || !sameState(q.state ?? "", state.state)) return connectedPage("expired");
+  // Logged out (or in as someone else) in between.
+  const user = await userFromHeaders(c.req.raw.headers);
+  if (user?.id !== state.userId) return connectedPage("expired");
+  if (!q.code) return connectedPage("error");
+  const status = await completeOAuth(q.code, user.id);
+  return status === "ok" ? `${connectedPage("ok")}&intent=${state.intent}` : connectedPage(status);
+}
+
+export const discordOAuth = new Hono<AppEnv>()
+  /** From the site (profile, /discord/roles) to Discord's consent screen. */
+  .get("/start", requireUser, (c) => {
+    const clientId = getDiscordConfig().clientId;
+    if (!clientId || !oauthReady()) return c.json({ error: "NOT_FOUND" }, 404);
+    const intent: OAuthIntent = c.req.query("intent") === "link" ? "link" : "roles";
+    const state = newState();
+    const value = signState({ state, userId: c.get("user").id, intent, exp: Date.now() + STATE_TTL_MS });
+    setCookie(c, STATE_COOKIE, value, { ...stateCookie, maxAge: STATE_TTL_MS / 1000 });
+    return c.redirect(authorizeUrl(clientId, state), 302);
+  })
+  /** Discord sends the browser back here. Never a 401 or a 500: every outcome is a page on the site. */
+  .get("/callback", async (c) => {
+    const raw = getCookie(c, STATE_COOKIE);
+    deleteCookie(c, STATE_COOKIE, stateCookie);
+    let to: string = connectedPage("error");
+    try {
+      to = await callbackTarget(c, raw);
+    } catch (err) {
+      recordError("oauth callback", err);
+    }
+    return c.redirect(to, 302);
   });
 
 // ---------- Activity ----------

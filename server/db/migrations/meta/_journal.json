@@ -99,6 +99,13 @@
       "when": 1797027556483,
       "tag": "0013_discord_bot",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797037375032,
+      "tag": "0014_discord_oauth",
+      "breakpoints": true
     }
   ]
 }

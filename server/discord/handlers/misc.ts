@@ -44,11 +44,11 @@ function linkedView(loc: Loc, name: string) {
   ];
 }
 
-/** Called by the site once a code is confirmed: confirm it in Discord too. */
-export async function announceLinked(rawCode: string, discordUserId: string, name: string, siteLocale: Loc | null) {
-  const code = normalizeCode(rawCode);
-  const pending = pendingLinks.get(code);
-  pendingLinks.delete(code);
+/** Called by the site once a link is made: confirm it in Discord too. No code (OAuth): a DM. */
+export async function announceLinked(rawCode: string | null, discordUserId: string, name: string, siteLocale: Loc | null) {
+  const code = rawCode === null ? null : normalizeCode(rawCode);
+  const pending = code === null ? undefined : pendingLinks.get(code);
+  if (code !== null) pendingLinks.delete(code);
   const loc = siteLocale ?? pending?.loc ?? "nl";
   if (pending && Date.now() - pending.at < REPLY_EDITABLE_MS && pending.i.user.id === discordUserId) {
     try {

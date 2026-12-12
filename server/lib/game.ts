@@ -24,6 +24,20 @@ export interface XpBadgeContext {
   streak: number;
 }
 
+type XpListener = (userId: string) => void;
+const xpListeners = new Set<XpListener>();
+
+/**
+ * Called after every award (XP, streak): the Discord bot keeps Linked Roles fresh with it, so
+ * `lib` never imports `discord`. Returns the unsubscribe.
+ */
+export function onXpChanged(fn: XpListener): () => void {
+  xpListeners.add(fn);
+  return () => {
+    xpListeners.delete(fn);
+  };
+}
+
 /**
  * Award XP and update the daily streak, without checking badges: the caller passes
  * `badgeCtx` to one `checkBadges(userId, ["xp", ...])` for the whole action, so the earned
@@ -49,6 +63,14 @@ export async function awardXpOnly(userId: string, amount: number, reason: string
 
   if (amount > 0) await db.insert(schema.xpEvent).values({ id: nanoid(), userId, amount, reason });
 
+  for (const fn of xpListeners) {
+    try {
+      fn(userId);
+    } catch (err) {
+      // A listener never breaks an award.
+      console.error(`[xp] listener failed: ${err instanceof Error ? err.name : "error"}`);
+    }
+  }
   return { xp, gained: amount, streak, newBadges: [], badgeCtx: { prevActiveDay: stats.lastActiveDay, streak } };
 }
 

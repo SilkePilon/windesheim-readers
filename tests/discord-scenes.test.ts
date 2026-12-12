@@ -25,8 +25,10 @@ import {
   renderScene,
   revealScene,
 } from "../server/discord/scenes";
+import { BANNER_COVERS, bannerBoxes } from "../server/discord/scenes/banner";
+import { siteLine } from "../server/discord/scenes/battle";
 import { fitRow, fitValue } from "../server/discord/scenes/parts";
-import { fitText } from "../server/discord/scenes/theme";
+import { fitText, lineCount, lookFor } from "../server/discord/scenes/theme";
 import type { Person, Scene } from "../server/discord/scenes/types";
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
@@ -173,5 +175,121 @@ describe("text fitting", () => {
   test("a word wider than the box counts as several lines", () => {
     // 60 "W"s in Nunito at 40 px are ~2700 px wide: at least five 490 px lines.
     expect(fitText("W".repeat(60), { family: "body", width: 490, max: 40, min: 40, lines: 9 }).lines).toBeGreaterThanOrEqual(5);
+  });
+
+  test("the size never goes below the floor, and the lines stay within the limit", () => {
+    for (const s of ["", "Astronomie", "woord ".repeat(200), "W".repeat(300)])
+      for (const width of [40, 490, 1104])
+        for (const height of [undefined, 1, 500])
+          for (const [max, min] of [[56, 40], [44, 40], [40, 40], [30, 40]] as const) {
+            const f = fitText(s, { family: "head", width, max, min, lines: 3, height });
+            expect({ s: s.slice(0, 12), width, height, max, size: f.size >= min }).toEqual({ s: s.slice(0, 12), width, height, max, size: true });
+            expect(f.lines >= 1 && f.lines <= 3).toBe(true);
+          }
+  });
+});
+
+describe("alt text", () => {
+  const nl = copy("nl").scenes;
+  const prompt = "Welke bewering over de systeemtheorie klopt het best? ".repeat(6).slice(0, 300);
+  const options = ["Organisaties", "Mensen", "Processen", "Systemen", "Omgevingen", "Strategieën"].map((w) => `${w} ${"die informatie uitwisselen met hun omgeving ".repeat(3)}`.slice(0, 120));
+  const mc6 = shapesFor("mc", 6);
+  const crowd = Array.from({ length: 24 }, (_, i): Person => ({ id: `p${i}`, name: `Ŝtudent 学生 🎉🎉 ${"x".repeat(10)}${i}`.slice(0, 30), avatar: null }));
+  /** Every option is in the list with a fair share of its text: its shape, then (after its tally, if any) at least its first 30 characters. */
+  const namesEvery = (alt: string) => {
+    for (const [i, o] of options.entries()) expect(alt).toMatch(new RegExp(`${nl.shapes[mc6[i]!]}[^;]*: ${o.slice(0, 30)}`));
+  };
+
+  test("a 300-character question with six 120-character options names every option within 1024 characters", async () => {
+    const scene = await questionScene({ theme: "daily", title: "Vraag van de dag", chips: ["12 dec"], prompt, kind: "choice", options, shapes: mc6 }, "nl");
+    expect(scene.alt.length).toBeLessThanOrEqual(1024);
+    expect(scene.alt).toContain(prompt.trim());
+    namesEvery(scene.alt);
+    // The options are clipped, not dropped.
+    expect(scene.alt).toContain("…");
+  });
+
+  test("a long reveal gives the right answer and the score before the list, and still names every option", async () => {
+    const scene = await revealScene({ theme: "battle", chips: ["Vraag 3 / 10"], prompt, options, shapes: mc6, correct: [3], picks: options.map(() => crowd), summary: "3 van 24 goed" }, "nl");
+    expect(scene.alt.length).toBeLessThanOrEqual(1024);
+    const list = scene.alt.indexOf(nl.shapes[mc6[0]!]);
+    expect(list).toBeGreaterThan(-1);
+    for (const part of [nl.rightAnswer(options[3]!), "3 van 24 goed"]) {
+      expect(scene.alt).toContain(part);
+      expect(scene.alt.indexOf(part)).toBeLessThan(list);
+    }
+    namesEvery(scene.alt);
+  });
+
+  test("a reveal names your own pick, even with long options", async () => {
+    const scene = await revealScene({ theme: "quiz", chips: ["Vraag 2 / 5"], prompt, options, shapes: mc6, correct: [3], mine: 4, summary: "Helaas" }, "nl");
+    expect(scene.alt).toContain(nl.yourPick(options[4]!.trim()));
+  });
+
+  test("a reveal gives each option's share when percentages are given", async () => {
+    const scene = await revealScene({ theme: "daily", title: "Vraag van de dag", chips: ["vr 12 dec"], prompt: "Een organisatie is een open systeem.", options: ["Waar", "Niet waar"], shapes: shapesFor("tf", 2), correct: [0], percents: [62, 38], summary: "8 van 13 goed" }, "nl");
+    expect(scene.alt).toContain("62%");
+    expect(scene.alt).toContain("38%");
+  });
+
+  test("counts are drawn as whole numbers: NaN, Infinity and negatives as 0", async () => {
+    const counts = [Number.NaN, -1, 2.6, Number.POSITIVE_INFINITY];
+    const scene = await revealScene({ theme: "battle", chips: [], prompt: "Wat is X?", options: ["A", "B", "C", "D"], shapes: shapesFor("mc", 4), correct: [2], counts, summary: "1 van 3 goed" }, "nl");
+    expect(isPng(scene.png)).toBe(true);
+    expect(scene.alt).not.toMatch(/NaN|Infinity|-1/);
+    expect(scene.alt).toContain(nl.votes(3));
+    expect(scene.alt.split(nl.votes(0)).length - 1).toBe(3);
+  });
+});
+
+describe("lobby address", () => {
+  // The code card's inside is 382 px wide.
+  test("the address under the join code is never cut: it shrinks to the 30 px floor, then shows just the host", () => {
+    for (const [site, text] of [
+      ["readers.windesheim.nl", "readers.windesheim.nl"],
+      ["readers.windesheim.nl/b", "readers.windesheim.nl/b"],
+      ["readers.windesheim.nl/battle", "readers.windesheim.nl"],
+      ["https://readers.windesheim.nl/battle/482913", "readers.windesheim.nl"],
+      ["localhost:5173/battle", "localhost:5173/battle"],
+    ] as const) {
+      const s = siteLine(site, 382);
+      expect({ site, text: s.text, size: s.size >= 30, lines: s.lines }).toEqual({ site, text, size: true, lines: 1 });
+      expect({ site, fits: lineCount(s.text, "body", s.size, 382) <= 1 }).toEqual({ site, fits: true });
+    }
+  });
+
+  test("a host too long for one line wraps instead of being cut", () => {
+    const s = siteLine("https://bedrijfskunde-groep-a.readers.windesheim.nl/battle", 382);
+    expect(s).toEqual({ text: "bedrijfskunde-groep-a.readers.windesheim.nl", size: 30, lines: 2 });
+    expect(lineCount(s.text, "body", s.size, 382)).toBe(2);
+  });
+});
+
+describe("banner", () => {
+  /** How far a circle's centre is from the nearest point of a box. */
+  const distance = (c: { x: number; y: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+    Math.hypot(Math.max(b.left - c.x, 0, c.x - b.right), Math.max(b.top - c.y, 0, c.y - b.bottom));
+
+  test("the words and the gold tile stay inside the banner and clear of Discord's avatar and '…' button", () => {
+    expect(BANNER_COVERS).toEqual([
+      { x: 128, y: 230, r: 104 },
+      { x: 617, y: 54, r: 36 },
+    ]);
+    for (const loc of ["nl", "en"] as const) {
+      const boxes = bannerBoxes(loc);
+      for (const [name, box] of Object.entries(boxes)) {
+        expect({ loc, name, inside: box.left >= 0 && box.top >= 0 && box.right <= 680 && box.bottom <= 240 }).toEqual({ loc, name, inside: true });
+        for (const c of BANNER_COVERS) expect({ loc, name, cover: c.x, clear: distance(c, box) > c.r }).toEqual({ loc, name, cover: c.x, clear: true });
+      }
+    }
+  });
+});
+
+describe("contrast", () => {
+  /** The alpha of an rgba() colour (1 for an opaque one). */
+  const alpha = (c: string) => Number(/,\s*([\d.]+)\s*\)$/.exec(c)?.[1] ?? 1);
+
+  test("a wrong answer's words stay at least 70% opaque on every reveal backdrop", () => {
+    for (const theme of ["battle", "quiz", "checkpoint", "daily"] as const) expect({ theme, alpha: alpha(lookFor(theme).dim.fg) >= 0.7 }).toEqual({ theme, alpha: true });
   });
 });

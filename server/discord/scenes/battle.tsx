@@ -4,7 +4,7 @@ import { drawable } from "../../og/render";
 import { copy, type Loc } from "../i18n";
 import { Avatar, Icon, IconTile, Inset, Line, More, Pills, Slab, Stage, TONES, Text, nameOf } from "./parts";
 import { renderScene, sentences } from "./render";
-import { FONT_HEAD, LABEL, LOOKS, P, TEXT, W, fitText } from "./theme";
+import { FONT_HEAD, LABEL, LOOKS, P, TEXT, W, fitText, lineCount } from "./theme";
 import type { Person, Scene } from "./types";
 
 const look = LOOKS.stage;
@@ -80,17 +80,35 @@ function Players({ players, hostId, empty }: { players: Person[]; hostId: string
   );
 }
 
+const CARD_W = 430;
+const CARD_PAD = 24;
+
+/**
+ * The address under the join code, never cut: as large as fits from 34 px down to the 30 px
+ * floor, else just the host ("readers.windesheim.nl"), over two lines if even that is too wide.
+ */
+export function siteLine(site: string, width: number): { text: string; size: number; lines: number } {
+  const fit = (text: string) => fitText(text, { family: "body", width, max: 34, min: LABEL, lines: 1 }).size;
+  const full = drawable(site);
+  const size = fit(full);
+  if (lineCount(full, "body", size, width) <= 1) return { text: full, size, lines: 1 };
+  const host = full.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").split("/")[0]!;
+  const hostSize = fit(host);
+  return { text: host, size: hostSize, lines: Math.min(2, Math.max(1, lineCount(host, "body", hostSize, width))) };
+}
+
 /** The join code, one chunky tile per digit, and where to type it. */
 function CodeCard({ code, site, label }: { code: string; site: string; label: string }) {
   const digits = [...drawable(code)].slice(0, 8);
-  const tileW = Math.min(58, Math.floor((430 - 2 * 24 - (digits.length - 1) * 8) / Math.max(1, digits.length)));
+  const tileW = Math.min(58, Math.floor((CARD_W - 2 * CARD_PAD - (digits.length - 1) * 8) / Math.max(1, digits.length)));
+  const where = siteLine(site, CARD_W - 2 * CARD_PAD);
   return (
     <Slab
       shade={P.chunky}
       lip={10}
       radius={32}
-      outer={{ width: 430, height: 290, flexShrink: 0 }}
-      face={{ flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, boxSizing: "border-box", padding: "0 24px", background: P.white, color: P.ink }}
+      outer={{ width: CARD_W, height: 290, flexShrink: 0 }}
+      face={{ flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, boxSizing: "border-box", padding: `0 ${CARD_PAD}px`, background: P.white, color: P.ink }}
     >
       <Line text={label} size={LABEL} weight={800} color={P.muted} />
       <div style={{ display: "flex", gap: 8 }}>
@@ -107,7 +125,7 @@ function CodeCard({ code, site, label }: { code: string; site: string; label: st
           </Slab>
         ))}
       </div>
-      <Line text={site} size={LABEL} weight={800} color={P.muted} style={{ maxWidth: 382 }} />
+      <Text text={where.text} size={where.size} lines={where.lines} family="body" weight={800} color={P.muted} align="center" />
     </Slab>
   );
 }
@@ -119,7 +137,7 @@ function ReadyCard({ text }: { text: string }) {
       shade={P.goldShade}
       lip={10}
       radius={32}
-      outer={{ width: 430, height: 290, flexShrink: 0 }}
+      outer={{ width: CARD_W, height: 290, flexShrink: 0 }}
       face={{ flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, boxSizing: "border-box", padding: "0 30px", background: P.gold, color: P.ink }}
     >
       <Icon name="zap" color={P.ink} size={84} />
@@ -143,7 +161,7 @@ export interface LobbyData {
 export function lobbyScene(d: LobbyData, loc: Loc): Promise<Scene> {
   const c = copy(loc).scenes;
   const height = 680;
-  const leftW = INNER - 430 - 40;
+  const leftW = INNER - CARD_W - 40;
   const title = fitText(drawable(d.title), { family: "head", width: leftW, max: 60, min: TEXT, lines: 2 });
   const host = d.players.find((p) => p.id === d.hostId);
   const alt = sentences(

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { MessageFlags } from "discord.js";
 import { eq } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 
@@ -167,6 +168,7 @@ describe("discord misc surfaces", () => {
   test("the leaderboard picture leaves out students who opted out", async () => {
     const cas = fake({ id: "9003", username: "cas" });
     await misc.onLeaderboard(cas.i, ctxFor("9003", "m-cas", "Cas Visible"));
+    expect(cas.defers[0]).toEqual({}); // the command posts it in the channel
     const a = analyse(cas.sent.at(-1)!);
     expect(a.alt).toContain("Anna");
     expect(a.alt).toContain("Cas");
@@ -176,20 +178,44 @@ describe("discord misc surfaces", () => {
     const bo = fake({ id: "9002", username: "bo" });
     await misc.onLeaderboard(bo.i, ctxFor("9002", "m-bo", "Bo"));
     expect(analyse(bo.sent.at(-1)!).texts.join("\n")).toContain("#1");
+    // From the profile's button it is for the clicker only.
+    const own = fake({ id: "9003", username: "cas" });
+    (own.i as { isButton: () => boolean }).isButton = () => true;
+    await misc.onLeaderboard(own.i, ctxFor("9003", "m-cas", "Cas Visible"));
+    expect(own.defers[0]).toEqual({ flags: MessageFlags.Ephemeral });
   });
 
-  test("syncBanner uploads once per design", async () => {
+  test("the /link hints are clickable commands once the bot knows them", async () => {
+    setCommandIds([{ id: "111", name: "link" }]);
+    try {
+      const u = fake({ id: "7777", username: "gast" });
+      await misc.onUnlink(u.i, ctxFor("7777", null, "Gast"));
+      expect(String(u.sent.at(-1)!.content)).toContain("</link:111>");
+      for (const loc of ["nl", "en"] as const) expect(copy(loc).common.linkHint("</link:111>")).toContain("</link:111>");
+    } finally {
+      setCommandIds([]);
+    }
+  });
+
+  test("syncBanner uploads once per design and application", async () => {
     const calls: Buffer[] = [];
     let fail = true;
-    const client = { user: { setBanner: async (b: Buffer) => { if (fail) throw new Error("rate limited"); calls.push(b); } } };
-    await syncBanner(client as never); // fails: recorded, not thrown, not remembered
+    const setBanner = async (b: Buffer) => {
+      if (fail) throw new Error("rate limited");
+      calls.push(b);
+    };
+    const client = (app: string) => ({ application: { id: app }, user: { id: app, setBanner } });
+    await syncBanner(client("app-1") as never); // fails: recorded, not thrown, not remembered
     expect(getSync("banner")).toBeUndefined();
     fail = false;
-    await syncBanner(client as never);
-    await syncBanner(client as never);
+    await syncBanner(client("app-1") as never);
+    await syncBanner(client("app-1") as never);
     expect(calls.length).toBe(1);
     expect(calls[0]!.subarray(1, 4).toString()).toBe("PNG");
     expect(typeof getSync("banner")).toBe("string");
+    // The token moved to another Discord app: that app gets the banner too.
+    await syncBanner(client("app-2") as never);
+    expect(calls.length).toBe(2);
   });
 
   test("lesson, kennismeting and help acknowledge before rendering, with the same visibility", async () => {
@@ -203,13 +229,13 @@ describe("discord misc surfaces", () => {
     const km = fake({ id: "9001", username: "anna" });
     await misc.onKm(km.i, anna);
     expect(km.calls).toEqual(["defer", "edit"]);
-    expect(km.defers[0]).toEqual({ ephemeral: true });
+    expect(km.defers[0]).toEqual({ flags: MessageFlags.Ephemeral });
     expectPicture(km.sent.at(-1)!);
 
     const hp = fake({ id: "9001", username: "anna" });
     await misc.onHelp(hp.i, anna);
     expect(hp.calls).toEqual(["defer", "edit"]);
-    expect(hp.defers[0]).toEqual({ ephemeral: true });
+    expect(hp.defers[0]).toEqual({ flags: MessageFlags.Ephemeral });
     expectPicture(hp.sent.at(-1)!);
   });
 

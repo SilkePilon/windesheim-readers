@@ -104,6 +104,32 @@ describe("listening panel", () => {
     expect(m.scene?.alt).toContain("0%");
     expect((await dailyView(view, "en")).blocks.join("\n")).toContain("Nobody answered");
   });
+
+  test("daily shares always add up to 100", () => {
+    // Rounded one by one these give 101, 99 and 102.
+    expect(dailyPercents([3, 3, 2])).toEqual([38, 37, 25]);
+    expect(dailyPercents([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(dailyPercents([1, 1, 1, 1, 1, 1])).toEqual([17, 17, 17, 17, 16, 16]);
+    // The biggest leftover gets the extra point, not the first option.
+    expect(dailyPercents([1, 2, 4])).toEqual([14, 29, 57]);
+    expect(dailyPercents([0, 7, 0])).toEqual([0, 100, 0]);
+    for (let total = 1; total <= 40; total++) {
+      for (let a = 0; a <= total; a++) {
+        for (let b = 0; a + b <= total; b++) {
+          const shares = dailyPercents([a, b, total - a - b, 0]);
+          expect(shares.reduce((s, n) => s + n, 0)).toBe(100);
+          expect(shares[3]).toBe(0);
+        }
+      }
+    }
+  });
+
+  test("an explanation with line breaks is quoted whole, on one line", async () => {
+    const data = { type: "tf" as const, answer: true, explanation: "Eerste regel.\n\nTweede regel." };
+    const view = { guildId: "g", day: "2026-12-12", prompt: "Waar?", data, lesson: null, counts: [1, 0], total: 1, correct: 1, closed: true, closesAt: 0 };
+    const quote = (await dailyView(view, "nl")).blocks.find((b) => b.startsWith("> "));
+    expect(quote).toBe("> Eerste regel. Tweede regel.");
+  });
 });
 
 test("a listening session that can't start says so privately: the public reply is removed", async () => {

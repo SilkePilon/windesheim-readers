@@ -126,12 +126,14 @@ const isFatalLoginError = (err: unknown) => {
 
 /**
  * The bot's profile banner (and the /help picture) from one design. Discord rate-limits banner
- * changes hard, so it is only uploaded when the rendered picture changed; failures are recorded.
+ * changes hard, so it is only uploaded when the rendered picture or the application changed
+ * (a token moved to another Discord app sets that app's banner too); failures are recorded.
  */
 export async function syncBanner(c: Client): Promise<void> {
   try {
     const scene = await bannerScene({ width: 1360, height: 480 }, "nl");
-    const hash = createHash("sha256").update(scene.png).digest("hex");
+    const app = c.application?.id ?? c.user!.id;
+    const hash = createHash("sha256").update(`${app}:`).update(scene.png).digest("hex");
     if (getSync<string>("banner") === hash) return;
     await c.user!.setBanner(scene.png);
     setSync("banner", hash);

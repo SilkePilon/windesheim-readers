@@ -52,13 +52,17 @@ async function runSync(client: Client) {
     const plan = planEmojiSync(local, remote, getSync<Record<string, string>>("emoji"));
     const ids = { ...plan.ids };
     const failed = new Set<string>();
+    // Stored after every upload, so a restart half-way does not replace what is already up.
+    const save = () => setSync("emoji", Object.fromEntries(Object.keys(ids).map((n) => [n, local[n]!])));
     const make = async (name: string) => {
       try {
         ids[name] = (await emojis.create({ attachment: pngs[name]!, name })).id;
       } catch (err) {
         failed.add(name);
         recordError(`emoji ${name}`, err);
+        return;
       }
+      save();
     };
     for (const r of plan.replace) {
       try {
@@ -72,7 +76,7 @@ async function runSync(client: Client) {
     }
     for (const name of plan.upload) await make(name);
     setEmojiIds(ids);
-    setSync("emoji", Object.fromEntries(Object.keys(ids).map((n) => [n, local[n]!])));
+    save();
     if (plan.upload.length || plan.replace.length) console.log(`[discord] emoji: ${plan.upload.length} new, ${plan.replace.length} replaced, ${failed.size} failed`);
   } catch (err) {
     recordError("emoji", err);

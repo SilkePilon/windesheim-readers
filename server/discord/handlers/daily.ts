@@ -30,7 +30,7 @@ import { logEvent, recordError } from "../events";
 import { emo } from "../emoji";
 import { questionScene, revealScene, type Scene } from "../scenes";
 import { capOptions, shapesFor } from "../shapes";
-import { ButtonStyle, button, cid, clip, editKeep, line, md, note, relTime, row, sceneEdit, sceneMessage } from "../ui";
+import { ButtonStyle, button, cid, clip, cmd, editKeep, line, md, note, quoteBlock, relTime, row, sceneEdit, sceneMessage } from "../ui";
 
 const DAILY_XP = 10;
 const OPEN_MS = 23 * 3600_000;
@@ -68,10 +68,18 @@ export function rightAnswerText(data: DailyData, c: Copy) {
   return `${emo.shapeTxt(o.shapes[o.right]!)} ${md(o.options[o.right] ?? "")}`;
 }
 
-/** Share per option, 0-100; all zero when nobody answered. */
+/**
+ * Share per option, 0-100, adding up to 100 (all zero when nobody answered): each option gets its
+ * share rounded down, and the points left go to the biggest leftovers (largest remainder).
+ */
 export function dailyPercents(counts: number[]) {
   const total = counts.reduce((a, n) => a + n, 0);
-  return counts.map((n) => (total ? Math.round((n / total) * 100) : 0));
+  if (!total) return counts.map(() => 0);
+  const shares = counts.map((n) => Math.floor((n * 100) / total));
+  const left = 100 - shares.reduce((a, n) => a + n, 0);
+  const byLeftover = counts.map((n, i) => ({ i, rest: (n * 100) % total })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+  for (const { i } of byLeftover.slice(0, left)) shares[i]!++;
+  return shares;
 }
 
 const dateChip = (day: string, loc: Loc) => new Date(`${day}T12:00:00Z`).toLocaleDateString(loc === "nl" ? "nl-NL" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -87,7 +95,7 @@ export function dailyBody(v: DailyViewData, loc: Loc) {
   const expl = v.data.explanation;
   if (v.closed) {
     return {
-      blocks: [line(c.daily.closed, v.total ? c.daily.score(v.correct, v.total) : c.daily.nobody), ...(expl ? [`> ${md(clip(expl, 600))}`] : [])],
+      blocks: [line(c.daily.closed, v.total ? c.daily.score(v.correct, v.total) : c.daily.nobody), ...(expl ? [quoteBlock(expl, 600)] : [])],
       rows: [],
     };
   }
@@ -370,9 +378,9 @@ export async function onDailyButton(i: ButtonInteraction, ctx: Ctx, args: string
       [
         `**${correct ? c.quiz.correct : c.quiz.wrong}**`,
         c.quiz.answerWas(rightAnswerText(q.data, c)),
-        q.data.explanation ? `> ${md(clip(q.data.explanation, 500))}` : "",
+        q.data.explanation ? quoteBlock(q.data.explanation) : "",
         `${xp ? `${emo.txt("xp")} **${c.common.xp(xp)}** · ` : ""}${emo.txt("streak")} ${c.daily.streak(streak)}`,
-        ctx.me.userId ? "" : line(c.common.linkHint),
+        ctx.me.userId ? "" : line(c.common.linkHint(cmd("link"))),
       ]
         .filter(Boolean)
         .join("\n"),

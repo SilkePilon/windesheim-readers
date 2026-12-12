@@ -35,7 +35,7 @@ import { capOptions, shapesFor } from "../shapes";
 import { GuildVoice } from "../voice/guild-voice";
 import { speech, ttsAvailable } from "../voice/tts";
 import { setVoiceStatus } from "../voice-status";
-import { ButtonStyle, button, cid, clip, editKeep, line, linkButton, md, note, relTime, row, sceneEdit, sceneMessage, siteUrl } from "../ui";
+import { ButtonStyle, button, cid, clip, editKeep, line, linkButton, md, note, quoteBlock, relTime, row, sceneEdit, sceneMessage, siteUrl } from "../ui";
 import { failPrivately } from "./deliver";
 
 const CHECKPOINT_SECONDS = 20;
@@ -406,7 +406,7 @@ async function runCheckpoint(s: ListenSession) {
       { theme: "checkpoint", title: c.listen.checkpoint, chips: [], prompt: q.prompt, options: opts.options, shapes: opts.shapes, correct: [opts.right], picks, summary: c.listen.cpAnswers(correctIds.length, cp.answers.size) },
       s.loc,
     );
-    await cp.message.edit(sceneEdit({ scene, blocks: d.explanation ? [`> ${md(clip(d.explanation, 500))}`] : [] }));
+    await cp.message.edit(sceneEdit({ scene, blocks: d.explanation ? [quoteBlock(d.explanation)] : [] }));
   } catch (err) {
     recordError("checkpoint reveal", err);
   }

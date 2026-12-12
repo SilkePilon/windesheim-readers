@@ -245,7 +245,7 @@ The bot runs inside the same process; there is nothing extra to deploy. Voice wo
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application.
    - **Bot**: reset and copy the token. No privileged intents are needed.
-   - **OAuth2**: copy the client secret, and add a redirect URL (the Activity does not use it but Discord requires one; see step 5 for the Linked Roles URL).
+   - **OAuth2**: copy the client secret. Discord wants at least one redirect URL, though the Activity does not use it: the Linked Roles one from step 5 (`<APP_URL>/api/discord/oauth/callback`) is all it needs.
    - **Installation**: enable *Guild Install* and *User Install*.
 2. On the site, open **Admin → Discord**, paste the token (the application id is read from it) and the client secret, and switch the bot on. The status turns green and the slash commands are registered.
 3. Use **Invite** on that page to add the bot to a class server. The invite asks for: view channels, send messages, embed links, attach files, read history, connect, speak, use activities and set voice channel status.

@@ -106,6 +106,46 @@ describe("emoji sync", () => {
     setEmojiIds({});
   });
 
+  test("a sync cut off half-way keeps what it uploaded: the next start does not replace those", async () => {
+    setEmojiIds({});
+    setSync("emoji", undefined);
+    const created: string[] = [];
+    let calls = 0;
+    let atEleventh!: () => void;
+    const reached = new Promise<void>((r) => (atEleventh = r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const emojis = {
+      fetch: async () => new Map(),
+      // The 11th upload hangs, as when the bot restarts there.
+      create: async ({ name }: { name: string }) => {
+        if (++calls === 11) {
+          atEleventh();
+          await gate;
+        }
+        created.push(name);
+        return { id: `id_${name}` };
+      },
+      delete: async () => {},
+    };
+    const run = syncEmojis({ application: { emojis } } as never);
+    try {
+      await reached;
+      expect(created).toHaveLength(10);
+      // What the next start would find: those ten on Discord, and the stored manifest.
+      const local = Object.fromEntries(Object.entries(renderIcons()).map(([n, png]) => [n, iconHash(png)]));
+      const plan = planEmojiSync(local, created.map((name) => ({ id: `id_${name}`, name })), getSync<Record<string, string>>("emoji"));
+      expect(plan.replace).toEqual([]);
+      expect(Object.keys(plan.ids).sort()).toEqual([...created].sort());
+      expect(plan.upload).toHaveLength(46 - 10);
+    } finally {
+      release();
+      await run;
+    }
+    expect(Object.keys(getSync<Record<string, string>>("emoji")!)).toHaveLength(46);
+    setEmojiIds({});
+  });
+
   test("two syncs at once share one run", async () => {
     setEmojiIds({});
     const f = fakeClient({ delay: 30 });

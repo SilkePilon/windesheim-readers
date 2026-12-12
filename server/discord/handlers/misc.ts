@@ -1,5 +1,5 @@
 // The smaller commands: /link, /unlink, /profile, /leaderboard, /kennismeting, /lesson, /help, /play.
-import type { ButtonInteraction, ChatInputCommandInteraction } from "discord.js";
+import { MessageFlags, type ButtonInteraction, type ChatInputCommandInteraction } from "discord.js";
 import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../../db";
 import { kmView } from "../../lib/km";
@@ -115,7 +115,7 @@ export async function onLink(i: ChatInputCommandInteraction | ButtonInteraction,
 
 export async function onUnlink(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {
   const { c } = ctx;
-  if (!unlinkDiscord(ctx.me.discordId)) return say(i, "link", c.link.notLinked);
+  if (!unlinkDiscord(ctx.me.discordId)) return say(i, "link", c.link.notLinked(cmd("link")));
   logEvent("unlink", { guildId: ctx.guildId, userId: ctx.me.discordId });
   return say(i, "correct", c.link.unlinked);
 }
@@ -220,7 +220,7 @@ export async function onLeaderboard(i: ChatInputCommandInteraction | ButtonInter
   // Opted-out students are hidden from everyone else, in the picture and in the text.
   const shown = all.filter((r) => r.show || r.discordId === ctx.me.discordId).slice(0, 10);
   if (!shown.length) return i.reply(note("trophy", c.leaderboard.empty, { ephemeral }));
-  await i.deferReply({ ephemeral });
+  await i.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
   const persons = await people(shown.map((r) => ({ id: `discord:${r.discordId}`, name: clip(r.name, 30) })));
   const monday = startOfWeek();
   const range = `${dayMonth(monday, ctx.loc)} – ${dayMonth(new Date(monday.getTime() + 6 * 86400e3 + 3600e3), ctx.loc)}`;
@@ -239,7 +239,7 @@ export async function onLeaderboard(i: ChatInputCommandInteraction | ButtonInter
 
 export async function onKm(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
-  await i.deferReply({ ephemeral: true });
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
   const view = await kmView({ id: ctx.me.userId ?? "discord-guest", role: ctx.me.isAdmin ? "admin" : "user" });
   if (!view.km) return i.editReply({ content: `${emo.txt("target")} ${c.km.none}` });
   const linked = !!ctx.me.userId;
@@ -312,7 +312,7 @@ function helpBanner(loc: Loc) {
 
 export async function onHelp(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
-  await i.deferReply({ ephemeral: true });
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
   const scene = await helpBanner(ctx.loc);
   const sections = c.help.groups.map((title, g) => {
     const lines = c.help.commands.filter(([group]) => group === g).map(([, name, icon, what]) => `${emo.txt(icon)} ${cmd(name)} · ${what}`);

@@ -51,7 +51,7 @@ import { capOptions, shapesFor, type ShapeName } from "../shapes";
 import { GuildVoice } from "../voice/guild-voice";
 import { speech, ttsAvailable } from "../voice/tts";
 import { readingMs } from "../voice/reading";
-import { ButtonStyle, button, cid, clip, editKeep, line, linkButton, md, note, relTime, row, sceneEdit, sceneMessage, siteUrl, type SceneMessage } from "../ui";
+import { ButtonStyle, button, cid, clip, cmd, editKeep, line, linkButton, md, note, quoteBlock, relTime, row, sceneEdit, sceneMessage, siteUrl, type SceneMessage } from "../ui";
 import { setVoiceStatus } from "../voice-status";
 import { getClient } from "../client";
 import { failPrivately } from "./deliver";
@@ -550,7 +550,7 @@ async function revealView(b: DiscordBattle, c: Copy, q: NonNullable<BoardState["
     scene,
     blocks: [
       !scene && `${emo.txt("correct")} ${c.scenes.rightAnswer(md(labels[indexOf(q.question.type, r.correctAnswer)] ?? ""))}`,
-      explanation && `> ${md(clip(explanation, 600))}`,
+      explanation && quoteBlock(explanation, 600),
       standingsShown(b) && r.ranking.length > 0 && `${emo.txt("crown")} ${topThree(c, r.ranking)}`,
       !!b.board.nextAt && q.index + 1 < q.total && line(`${emo.txt("timer")} ${c.battle.nextIn(relTime(b.board.nextAt))}`),
     ],
@@ -629,7 +629,7 @@ function panelBody(b: DiscordBattle, pid: string): PanelBody {
     return {
       blocks: [
         `${emo.txt("trophy")} ${me ? `${c.battle.finished(me.rank, st.end.ranking.length)} · ${c.battle.points(me.score)}` : c.battle.title}`,
-        xp !== undefined ? line(`${emo.txt("xp")} ${c.common.xp(xp)}`, badges > 0 && `${emo.txt("sparkles")} ${c.battle.newBadges(badges)}`) : line(c.common.linkHint),
+        xp !== undefined ? line(`${emo.txt("xp")} ${c.common.xp(xp)}`, badges > 0 && `${emo.txt("sparkles")} ${c.battle.newBadges(badges)}`) : line(c.common.linkHint(cmd("link"))),
       ].filter(Boolean),
       rows: [row(reviewButton(b.code, c))],
     };
@@ -1049,7 +1049,7 @@ export async function onBattleButton(i: ButtonInteraction, ctx: Ctx, args: strin
   if (action === "join") {
     const res = joinRoom(code!, ctx.me.participant);
     if (!res.ok) return say("players", res.error === "ROOM_FULL" ? c.battle.full : c.battle.closed);
-    return say("join", `${c.battle.joined}${ctx.me.userId ? "" : `\n-# ${c.common.linkHint}`}`);
+    return say("join", `${c.battle.joined}${ctx.me.userId ? "" : `\n-# ${c.common.linkHint(cmd("link"))}`}`);
   }
   if (action === "start" || action === "stop") {
     if (!isHost && !canManage(i)) return say("crown", c.battle.onlyHost(md(b.hostName)));

@@ -27,7 +27,7 @@ import { emo } from "../emoji";
 import { quizMistakes, reviews } from "../review";
 import { answerScene, questionScene, quizResultScene, revealScene } from "../scenes";
 import { capOptions, shapesFor, type ShapeName } from "../shapes";
-import { ButtonStyle, button, cid, clip, line, linkButton, md, note, row, siteUrl, type SceneMessage } from "../ui";
+import { ButtonStyle, button, cid, clip, cmd, line, linkButton, note, quoteBlock, row, siteUrl, type SceneMessage } from "../ui";
 import { deliver } from "./deliver";
 
 type Question = typeof schema.question.$inferSelect;
@@ -153,9 +153,6 @@ function shownItems(s: QuizSession, index: number) {
   return items ?? [];
 }
 
-/** The explanation as a quote block, clipped so the message stays small. */
-export const quoteBlock = (text: string) => `> ${md(clip(text.replace(/\s+/g, " ").trim(), 500))}`;
-
 /** What the player gave, for the picture: the choice index, or the typed / ordered text. */
 interface Given {
   mine: number | null;
@@ -206,7 +203,7 @@ async function finish(sid: string, s: QuizSession, ctx: Ctx): Promise<SceneMessa
     rows.unshift(button(cid("review", "q", reviewId), c.quiz.reviewButton, ButtonStyle.Secondary, { emoji: emo.btn("review") }));
   }
   const scene = await quizResultScene({ lesson, score: correct, total: max, xp: ctx.me.userId ? xp : null, dots: s.results.map(Boolean) }, loc);
-  return { scene, blocks: ctx.me.userId ? [] : [line(c.common.linkHint)], rows: [row(...rows)] };
+  return { scene, blocks: ctx.me.userId ? [] : [line(c.common.linkHint(cmd("link")))], rows: [row(...rows)] };
 }
 
 /** /quiz [lesson] or the "quiz" button of /lesson. */

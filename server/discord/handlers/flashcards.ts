@@ -15,7 +15,7 @@ import type { Loc } from "../i18n";
 import { logEvent } from "../events";
 import { emo } from "../emoji";
 import { cardScene, cardsDoneScene } from "../scenes";
-import { ButtonStyle, button, cid, line, linkButton, note, row, siteUrl, type SceneMessage } from "../ui";
+import { ButtonStyle, button, cid, cmd, line, linkButton, note, row, siteUrl, type SceneMessage } from "../ui";
 import { deliver } from "./deliver";
 
 const SESSION_SIZE = 10;
@@ -133,7 +133,7 @@ async function doneView(s: CardSession, ctx: Ctx): Promise<SceneMessage> {
   const scene = await cardsDoneScene({ title: c.cards.done, reviewed: s.reviewed, xp: ctx.me.userId ? s.xp : null }, loc);
   return {
     scene,
-    blocks: ctx.me.userId ? [] : [line(c.common.linkHint)],
+    blocks: ctx.me.userId ? [] : [line(c.common.linkHint(cmd("link")))],
     rows: [row(button(cid("cards", "start", s.lessonId ?? "-"), c.cards.more, ButtonStyle.Primary), linkButton(siteUrl("/review"), c.common.openSite))],
   };
 }

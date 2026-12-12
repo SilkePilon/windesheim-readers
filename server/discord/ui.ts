@@ -31,6 +31,8 @@ export const parseCid = (id: string) => (id.startsWith("wr:") ? id.split(":").sl
 
 export const md = (s: string) => escapeMarkdown(s);
 export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+/** Text as one quote line, clipped: a "> " quote ends at the first line break, so breaks become spaces. */
+export const quoteBlock = (text: string, max = 500) => `> ${md(clip(text.replace(/\s+/g, " ").trim(), max))}`;
 
 const text = (s: string) => new TextDisplayBuilder().setContent(clip(s, 3900));
 /** A Unicode emoji or an `emo.btn()` result. */

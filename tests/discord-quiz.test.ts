@@ -8,6 +8,7 @@ const { startCards, onCardsButton } = await import("../server/discord/handlers/f
 const { onReviewButton, onMistakeCards } = await import("../server/discord/handlers/review");
 const { battleReviews, reviews } = await import("../server/discord/review");
 const { copy } = await import("../server/discord/i18n");
+const { setCommandIds } = await import("../server/discord/ui");
 
 const L = "dq-lesson";
 const LONG = "Een heel lange vraag over bedrijfskunde en organisatie die steeds maar doorgaat. ".repeat(4).slice(0, 300);
@@ -163,6 +164,20 @@ describe("solo quiz", () => {
     expect(entry.items).toHaveLength(1);
     expect(entry.items[0]!.given).toBe("Eerste");
   });
+});
+
+test("a guest's quiz result hints at /link as a clickable command", async () => {
+  setCommandIds([{ id: "111", name: "link" }]);
+  try {
+    const ctx = ctxFor("5005");
+    const s = await startFor(ctx);
+    await playQuestion(ctx, s.sid, 0, 1);
+    await playQuestion(ctx, s.sid, 1, 1);
+    const done = await playQuestion(ctx, s.sid, 2, 1);
+    expect(texts(done.last()).join("\n")).toContain("</link:111>");
+  } finally {
+    setCommandIds([]);
+  }
 });
 
 describe("true/false mistakes", () => {

@@ -20,7 +20,7 @@ const ordinal = (n: number) => {
 const nl = {
   common: {
     error: "Er ging iets mis. Probeer het zo nog eens.",
-    linkHint: "Tip: koppel je account met `/link` om XP, je streak en badges te verdienen.",
+    linkHint: (link: string) => `Tip: koppel je account met ${link} om XP, je streak en badges te verdienen.`,
     guest: "gast",
     noContent: "Er staan nog geen readers klaar voor deze server.",
     lessonNotFound: "Die les kan ik niet vinden.",
@@ -117,7 +117,7 @@ const nl = {
     already: (name: string) => `Je bent gekoppeld als **${name}**.`,
     unlinkButton: "Ontkoppelen",
     unlinked: "Ontkoppeld. Vanaf nu speel je als gast.",
-    notLinked: "Je account is niet gekoppeld. Gebruik `/link`.",
+    notLinked: (link: string) => `Je account is niet gekoppeld. Gebruik ${link}.`,
     quiz: "Start een quiz",
     cards: "Flashcards",
     profile: "Naar je profiel",
@@ -360,7 +360,7 @@ export type Copy = typeof nl;
 const en: Copy = {
   common: {
     error: "Something went wrong. Try again in a moment.",
-    linkHint: "Tip: link your account with `/link` to earn XP, your streak and badges.",
+    linkHint: (link) => `Tip: link your account with ${link} to earn XP, your streak and badges.`,
     guest: "guest",
     noContent: "No readers are ready for this server yet.",
     lessonNotFound: "I can't find that lesson.",
@@ -455,7 +455,7 @@ const en: Copy = {
     already: (name) => `You're linked as **${name}**.`,
     unlinkButton: "Unlink",
     unlinked: "Unlinked. From now on you play as a guest.",
-    notLinked: "Your account isn't linked. Use `/link`.",
+    notLinked: (link) => `Your account isn't linked. Use ${link}.`,
     quiz: "Start a quiz",
     cards: "Flashcards",
     profile: "Your profile",

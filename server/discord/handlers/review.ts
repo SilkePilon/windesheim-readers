@@ -6,9 +6,8 @@ import { SessionStore, type Ctx } from "../context";
 import { emo } from "../emoji";
 import { answerLabel, battleReviews, MistakeDeck, reviewBlocks, reviews, type Mistake } from "../review";
 import { cardScene } from "../scenes";
-import { ButtonStyle, button, cid, cmd, note, row, sceneEdit, sceneMessage, type SceneMessage } from "../ui";
+import { ButtonStyle, button, cid, cmd, note, quoteBlock, row, sceneEdit, sceneMessage, type SceneMessage } from "../ui";
 import { deliver } from "./deliver";
-import { quoteBlock } from "./quiz";
 
 interface DeckSession {
   createdAt: number;

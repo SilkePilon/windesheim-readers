@@ -1,5 +1,5 @@
 // The smaller commands: /link, /unlink, /profile, /leaderboard, /kennismeting, /lesson, /help, /play.
-import { AttachmentBuilder, type ButtonInteraction, type ChatInputCommandInteraction } from "discord.js";
+import type { ButtonInteraction, ChatInputCommandInteraction } from "discord.js";
 import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../../db";
 import { kmView } from "../../lib/km";
@@ -11,13 +11,22 @@ import { scopedLesson } from "../guilds";
 import { createLinkCode, formatCode, LINK_CODE_TTL_MS, linkedUser, normalizeCode, unlinkDiscord } from "../identity";
 import { getClient } from "../client";
 import { copy, type Loc } from "../i18n";
-import { logEvent } from "../events";
-import { ProfileCard, renderCard } from "../cards";
-import { ButtonStyle, COLOR, LOGO_URL, button, card, cid, clip, gallery, linkButton, md, relTime, row, sep, siteUrl, text, thumbSection, v2, v2edit } from "../ui";
-import { recordError } from "../events";
+import { logEvent, recordError } from "../events";
+import { people } from "../avatars";
+import { emo } from "../emoji";
+import { bannerScene, kmScene, leaderboardScene, lessonScene, linkedScene, profileScene } from "../scenes";
+import { ButtonStyle, button, cid, clip, cmd, line, linkButton, md, note, row, sceneEdit, sceneMessage, siteUrl } from "../ui";
 
-const say = (i: ChatInputCommandInteraction | ButtonInteraction, msg: string, color: number = COLOR.muted) =>
-  i.reply(v2([card(color).addTextDisplayComponents(text(msg))], { ephemeral: true }));
+const SITE_NAME = "Windesheim Readers";
+
+/** A one-line reply with a single icon, only the person sees it. */
+const say = (i: ChatInputCommandInteraction | ButtonInteraction, icon: Parameters<typeof note>[0], msg: string) => i.reply(note(icon, msg, { ephemeral: true }));
+
+const discordName = (u: { globalName?: string | null; username: string }) => (u.globalName || u.username).slice(0, 40);
+const dayMonth = (d: Date, loc: Loc, weekday = false) =>
+  new Intl.DateTimeFormat(loc === "nl" ? "nl-NL" : "en-GB", { ...(weekday ? { weekday: "short" as const } : {}), day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+    .format(d)
+    .replace(/\./g, "");
 
 // ---------- linking ----------
 
@@ -29,19 +38,20 @@ const say = (i: ChatInputCommandInteraction | ButtonInteraction, msg: string, co
 const pendingLinks = new Map<string, { i: ChatInputCommandInteraction | ButtonInteraction; loc: Loc; at: number }>();
 const REPLY_EDITABLE_MS = 14 * 60_000;
 
-function linkedView(loc: Loc, name: string) {
+async function linkedMessage(loc: Loc, discordUserId: string, name: string) {
   const c = copy(loc);
-  return [
-    card(COLOR.mint)
-      .addTextDisplayComponents(text(`## ✅ ${c.link.doneTitle}\n${c.link.done(md(name))}`))
-      .addActionRowComponents(
-        row(
-          button(cid("quiz", "start"), c.link.quiz, ButtonStyle.Primary, { emoji: "🎯" }),
-          button(cid("cards", "start", "-"), c.link.cards, ButtonStyle.Secondary, { emoji: "🃏" }),
-          linkButton(siteUrl("/profile"), c.link.profile),
-        ),
+  const [person] = await people([{ id: `discord:${discordUserId}`, name }]);
+  const scene = await linkedScene({ person: person!, site: SITE_NAME }, loc);
+  return {
+    scene,
+    rows: [
+      row(
+        button(cid("quiz", "start"), c.link.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }),
+        button(cid("cards", "start", "-"), c.link.cards, ButtonStyle.Secondary, { emoji: emo.btn("flip") }),
+        linkButton(siteUrl("/profile"), c.link.profile),
       ),
-  ];
+    ],
+  };
 }
 
 /** Called by the site once a link is made: confirm it in Discord too. No code (OAuth): a DM. */
@@ -50,9 +60,16 @@ export async function announceLinked(rawCode: string | null, discordUserId: stri
   const pending = code === null ? undefined : pendingLinks.get(code);
   if (code !== null) pendingLinks.delete(code);
   const loc = siteLocale ?? pending?.loc ?? "nl";
+  let message: Awaited<ReturnType<typeof linkedMessage>>;
+  try {
+    message = await linkedMessage(loc, discordUserId, name);
+  } catch (err) {
+    recordError("link confirm picture", err);
+    return;
+  }
   if (pending && Date.now() - pending.at < REPLY_EDITABLE_MS && pending.i.user.id === discordUserId) {
     try {
-      await pending.i.editReply(v2edit(linkedView(loc, name)));
+      await pending.i.editReply(sceneEdit(message));
       return;
     } catch (err) {
       recordError("link confirm edit", err);
@@ -61,7 +78,7 @@ export async function announceLinked(rawCode: string | null, discordUserId: stri
   // No editable reply (a restart, or it expired): a DM. Fails quietly when DMs are closed.
   try {
     const user = await getClient()?.users.fetch(discordUserId);
-    await user?.send(v2(linkedView(loc, name)));
+    await user?.send(sceneMessage(message));
   } catch {
     /* DMs closed or no shared server */
   }
@@ -70,28 +87,38 @@ export async function announceLinked(rawCode: string | null, discordUserId: stri
 export async function onLink(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {
   const { c } = ctx;
   if (ctx.me.userId) {
-    const box = card(COLOR.mint)
-      .addTextDisplayComponents(text(`## 🔗 ${c.link.title}\n${c.link.already(md(ctx.me.name))}`))
-      .addActionRowComponents(row(button(cid("link", "unlink"), c.link.unlinkButton, ButtonStyle.Danger), linkButton(siteUrl("/profile"), c.common.openSite)));
-    return i.reply(v2([box], { ephemeral: true }));
+    return i.reply(
+      sceneMessage(
+        {
+          scene: null,
+          blocks: [`${emo.txt("link")} **${c.link.title}**\n${c.link.already(md(ctx.me.name))}`],
+          rows: [row(button(cid("link", "unlink"), c.link.unlinkButton, ButtonStyle.Danger), linkButton(siteUrl("/profile"), c.common.openSite))],
+        },
+        { ephemeral: true },
+      ),
+    );
   }
   const { code } = createLinkCode(i.user);
   const pretty = formatCode(code);
   for (const [k, v] of pendingLinks) if (Date.now() - v.at > REPLY_EDITABLE_MS || v.i.user.id === i.user.id) pendingLinks.delete(k);
-  const box = card(COLOR.primary)
-    .addSectionComponents(thumbSection(`## 🔗 ${c.link.title}\n${c.link.benefits}`, LOGO_URL()))
-    .addSeparatorComponents(sep())
-    .addTextDisplayComponents(text(c.link.body(pretty, Math.round(LINK_CODE_TTL_MS / 60_000))))
-    .addActionRowComponents(row(linkButton(siteUrl(`/discord/link?code=${code}`), c.link.button, "🔗")));
-  await i.reply(v2([box], { ephemeral: true }));
+  await i.reply(
+    sceneMessage(
+      {
+        scene: null,
+        blocks: [`${emo.txt("link")} **${c.link.title}**\n${c.link.benefits}\n\n${c.link.body(pretty, Math.round(LINK_CODE_TTL_MS / 60_000))}`],
+        rows: [row(linkButton(siteUrl(`/discord/link?code=${code}`), c.link.button))],
+      },
+      { ephemeral: true },
+    ),
+  );
   pendingLinks.set(code, { i, loc: ctx.loc, at: Date.now() });
 }
 
 export async function onUnlink(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {
   const { c } = ctx;
-  if (!unlinkDiscord(ctx.me.discordId)) return say(i, c.link.notLinked);
+  if (!unlinkDiscord(ctx.me.discordId)) return say(i, "link", c.link.notLinked);
   logEvent("unlink", { guildId: ctx.guildId, userId: ctx.me.discordId });
-  return say(i, `✅ ${c.link.unlinked}`, COLOR.mint);
+  return say(i, "correct", c.link.unlinked);
 }
 
 // ---------- profile ----------
@@ -127,25 +154,34 @@ function profileData(userId: string) {
   };
 }
 
+
 export async function onProfile(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
   const target = i.options.getUser("user") ?? i.user;
   const self = target.id === i.user.id;
+  const name = discordName(target);
   const linked = linkedUser(target.id);
-  if (!linked) return say(i, self ? c.link.notLinked : c.profile.notLinked(md(target.globalName ?? target.username)));
-  const p = profileData(linked.user.id);
-  if (!p) return say(i, c.common.error);
-  if (!self && !p.user.showOnLeaderboard) return say(i, c.profile.hidden(md(target.globalName ?? target.username)));
+  if (!linked && !self) return say(i, "players", c.profile.notLinked(md(name)));
+  const p = linked ? profileData(linked.user.id) : null;
+  if (linked && !p) return say(i, "wrong", c.common.error);
+  if (p && !self && !p.user.showOnLeaderboard) return say(i, "players", c.profile.hidden(md(name)));
   await i.deferReply();
-  const png = await renderCard(
-    ProfileCard({
-      d: p.data,
-      labels: { level: c.profile.level(p.data.level), xp: c.profile.xp, streak: c.profile.streak, badges: c.profile.badges, week: c.profile.week, rank: c.profile.rank },
+  const [person] = await people([{ id: `discord:${target.id}`, name: p ? p.data.name : name }]);
+  const lvl = levelFromXp(0);
+  const d = p
+    ? p.data
+    : { name, level: lvl.level, levelTitle: LEVEL_TITLES[levelTitleIndex(lvl.level)]!, progress: 0, xp: 0, streak: 0, badges: 0, weekXp: 0, rank: null };
+  const scene = await profileScene(
+    { person: person!, level: d.level, levelName: d.levelTitle, progress: d.progress, weekRank: d.rank, xp: d.xp, streak: d.streak, weekXp: d.weekXp, badges: d.badges },
+    ctx.loc,
+  );
+  return i.editReply(
+    sceneEdit({
+      scene,
+      blocks: p ? [] : [`${emo.txt("link")} ${c.profile.guest(cmd("link"))}`],
+      rows: [row(button(cid("lb", "show"), c.profile.board, ButtonStyle.Secondary, { emoji: emo.btn("trophy") }), linkButton(siteUrl("/profile"), c.common.openSite))],
     }),
   );
-  const file = new AttachmentBuilder(png, { name: "profile.png" });
-  const box = card(COLOR.primary).addMediaGalleryComponents(gallery("attachment://profile.png")).addActionRowComponents(row(linkButton(siteUrl("/profile"), c.common.openSite)));
-  return i.editReply({ components: [box], files: [file], flags: v2([]).flags, allowedMentions: { parse: [] } });
 }
 
 // ---------- leaderboard ----------
@@ -176,20 +212,28 @@ export function guildLeaderboard(guildId: string) {
     .map((r, k) => ({ rank: k + 1, discordId: byUser.get(r.userId)!, name: displayName(r), xp: Number(r.xp), show: r.show }));
 }
 
-export async function onLeaderboard(i: ChatInputCommandInteraction, ctx: Ctx) {
+export async function onLeaderboard(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {
   const { c } = ctx;
-  if (!ctx.guildId) return say(i, c.common.guildOnly);
+  // From the profile's button the board is for that person only; the command posts it in the channel.
+  const ephemeral = i.isButton();
+  if (!ctx.guildId) return say(i, "wrong", c.common.guildOnly);
   const all = guildLeaderboard(ctx.guildId);
-  const shown = all.filter((r) => r.show || r.discordId === ctx.me.discordId).slice(0, 15);
-  const medal = (n: number) => ["🥇", "🥈", "🥉"][n - 1] ?? `**${n}.**`;
-  const box = card(COLOR.gold).addTextDisplayComponents(text(`## 🏆 ${c.leaderboard.title}`));
-  if (!shown.length) box.addTextDisplayComponents(text(c.leaderboard.empty));
-  else box.addTextDisplayComponents(text(shown.map((r) => `${medal(r.rank)} ${md(clip(r.name, 30))} · **${r.xp} XP**`).join("\n")));
+  // Opted-out students are hidden from everyone else, in the picture and in the text.
+  const shown = all.filter((r) => r.show || r.discordId === ctx.me.discordId).slice(0, 10);
+  if (!shown.length) return i.reply(note("trophy", c.leaderboard.empty, { ephemeral }));
+  await i.deferReply({ ephemeral });
+  const persons = await people(shown.map((r) => ({ id: `discord:${r.discordId}`, name: clip(r.name, 30) })));
+  const monday = startOfWeek();
+  const range = `${dayMonth(monday, ctx.loc)} – ${dayMonth(new Date(monday.getTime() + 6 * 86400e3 + 3600e3), ctx.loc)}`;
+  const scene = await leaderboardScene({ range, rows: shown.map((r, k) => ({ rank: r.rank, person: persons[k]!, xp: r.xp })) }, ctx.loc);
   const mine = all.find((r) => r.discordId === ctx.me.discordId);
-  if (mine) box.addSeparatorComponents(sep()).addTextDisplayComponents(text(c.leaderboard.you(mine.rank, mine.xp)));
-  box.addTextDisplayComponents(text(`-# ${c.leaderboard.note}`));
-  box.addActionRowComponents(row(linkButton(siteUrl("/leaderboard"), c.common.openSite)));
-  return i.reply(v2([box]));
+  return i.editReply(
+    sceneEdit({
+      scene,
+      blocks: [mine ? c.leaderboard.you(mine.rank, mine.xp) : "", line(c.leaderboard.note)].filter(Boolean),
+      rows: [row(linkButton(siteUrl("/leaderboard"), c.common.openSite))],
+    }),
+  );
 }
 
 // ---------- kennismeting ----------
@@ -197,19 +241,33 @@ export async function onLeaderboard(i: ChatInputCommandInteraction, ctx: Ctx) {
 export async function onKm(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
   const view = await kmView({ id: ctx.me.userId ?? "discord-guest", role: ctx.me.isAdmin ? "admin" : "user" });
-  if (!view.km) return say(i, c.km.none);
-  const when = relTime(view.km.date);
-  const box = card(COLOR.orange)
-    .addTextDisplayComponents(text(`## 📝 ${c.km.title}\n${c.km.next(md(view.km.name), when)}`))
-    .addSeparatorComponents(sep())
-    .addTextDisplayComponents(text(`**${c.km.readers}**\n${view.readers.map((r) => `• ${md(r.title)} · ${c.km.questions(r.questions)}`).join("\n")}`));
-  if (ctx.me.userId) {
+  if (!view.km) return say(i, "target", c.km.none);
+  const linked = !!ctx.me.userId;
+  const readers = view.readers.map((r) => {
+    const cells = view.cells.filter((x) => x.readerId === r.readerId);
+    const answered = cells.reduce((n, x) => n + x.answered, 0);
+    const correct = cells.reduce((n, x) => n + x.correct, 0);
+    return { title: r.title, questions: r.questions, score: linked && answered > 0 ? Math.round((100 * correct) / answered) : null };
+  });
+  const scene = await kmScene(
+    { name: view.km.name, date: dayMonth(new Date(view.km.date), ctx.loc, true), daysLeft: view.km.daysTo >= 0 ? view.km.daysTo : null, readers },
+    ctx.loc,
+  );
+  const blocks: string[] = [];
+  if (linked) {
     const weak = view.weak.cells.slice(0, 6);
-    box.addSeparatorComponents(sep());
-    box.addTextDisplayComponents(text(`**${c.km.weak}**\n${weak.length ? weak.map((w) => `• ${md(w.label)}`).join("\n") : c.km.noWeak}`));
-  } else box.addTextDisplayComponents(text(`-# ${c.common.linkHint}`));
-  box.addActionRowComponents(row(button(cid("quiz", "start"), c.lesson.quiz, ButtonStyle.Primary, { emoji: "🎯" }), linkButton(siteUrl("/km"), c.km.practise)));
-  return i.reply(v2([box], { ephemeral: true }));
+    blocks.push(`**${c.km.weak}**\n${weak.length ? weak.map((w) => `• ${md(w.label)}`).join("\n") : c.km.noWeak}`);
+  } else blocks.push(`${emo.txt("link")} ${c.km.guest(cmd("link"))}`);
+  return i.reply(
+    sceneMessage(
+      {
+        scene,
+        blocks,
+        rows: [row(button(cid("quiz", "start"), c.lesson.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }), linkButton(siteUrl("/km"), c.km.practise))],
+      },
+      { ephemeral: true },
+    ),
+  );
 }
 
 // ---------- lesson ----------
@@ -218,36 +276,47 @@ export async function onLesson(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
   const id = i.options.getString("lesson", true);
   const scoped = scopedLesson(ctx.guildId, id);
-  if (!scoped) return say(i, c.common.lessonNotFound);
+  if (!scoped) return say(i, "lesson", c.common.lessonNotFound);
   const lesson = db.select().from(schema.lesson).where(eq(schema.lesson.id, id)).get()!;
   const terms = db.select({ n: count() }).from(schema.term).where(eq(schema.term.lessonId, id)).get()?.n ?? 0;
   const audio = db.select({ chapters: schema.lessonAudio.chapters }).from(schema.lessonAudio).where(eq(schema.lessonAudio.lessonId, id)).get();
+  const hasAudio = !!audio?.chapters.length;
+  const scene = await lessonScene({ code: lesson.code, title: lesson.title, reader: scoped.readerTitle, week: scoped.week, terms, audio: hasAudio }, ctx.loc);
   const points = (lesson.keyPoints ?? []).slice(0, 8);
-  const box = card(COLOR.primary)
-    .addTextDisplayComponents(text(`-# ${md(scoped.readerTitle)} · ${c.common.week(scoped.week)}\n## ${md(lesson.code)} · ${md(lesson.title)}`))
-    .addSeparatorComponents(sep())
-    .addTextDisplayComponents(text(`**${c.lesson.keyPoints}**\n${points.map((p) => `• ${md(p)}`).join("\n") || "—"}`))
-    .addTextDisplayComponents(text(`-# ${c.lesson.glossary(terms)}`));
   const buttons = [
-    button(cid("quiz", "start", id), c.lesson.quiz, ButtonStyle.Primary, { emoji: "🎯" }),
-    button(cid("cards", "start", id), c.lesson.cards, ButtonStyle.Secondary, { emoji: "🃏" }),
+    button(cid("quiz", "start", id), c.lesson.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }),
+    button(cid("cards", "start", id), c.lesson.cards, ButtonStyle.Secondary, { emoji: emo.btn("flip") }),
   ];
-  if (ctx.guildId && audio?.chapters.length) buttons.push(button(cid("listen", "start", `l:${id}`), c.lesson.listen, ButtonStyle.Secondary, { emoji: "🎧" }));
+  if (ctx.guildId && hasAudio) buttons.push(button(cid("listen", "start", `l:${id}`), c.lesson.listen, ButtonStyle.Secondary, { emoji: emo.btn("play") }));
   buttons.push(linkButton(siteUrl(`/lesson/${id}`), c.common.openSite));
-  box.addActionRowComponents(row(...buttons));
-  return i.reply(v2([box]));
+  return i.reply(
+    sceneMessage({
+      scene,
+      blocks: points.length ? [`**${c.lesson.keyPoints}**\n${points.map((p) => `• ${md(clip(p, 240))}`).join("\n")}`] : [],
+      rows: [row(...buttons)],
+    }),
+  );
 }
 
 // ---------- help & play ----------
 
 export async function onHelp(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
-  const box = card(COLOR.primary)
-    .addSectionComponents(thumbSection(`## ${c.help.title}\n${c.help.intro}`, LOGO_URL()))
-    .addSeparatorComponents(sep())
-    .addTextDisplayComponents(text(c.help.lines.join("\n")))
-    .addActionRowComponents(row(button(cid("link", "start"), "/link", ButtonStyle.Primary, { emoji: "🔗" }), linkButton(siteUrl("/"), c.common.openSite)));
-  return i.reply(v2([box], { ephemeral: true }));
+  const scene = await bannerScene({ width: 1200, height: 424 }, ctx.loc);
+  const sections = c.help.groups.map((title, g) => {
+    const lines = c.help.commands.filter(([group]) => group === g).map(([, name, icon, what]) => `${emo.txt(icon)} ${cmd(name)} · ${what}`);
+    return `**${title}**\n${lines.join("\n")}`;
+  });
+  return i.reply(
+    sceneMessage(
+      {
+        scene,
+        blocks: [line(c.help.intro), sections.join("\n\n")],
+        rows: [row(button(cid("link", "start"), c.link.title, ButtonStyle.Primary, { emoji: emo.btn("join") }), linkButton(siteUrl("/"), c.common.openSite))],
+      },
+      { ephemeral: true },
+    ),
+  );
 }
 
 export async function onPlay(i: ChatInputCommandInteraction, ctx: Ctx) {
@@ -255,7 +324,6 @@ export async function onPlay(i: ChatInputCommandInteraction, ctx: Ctx) {
     await i.launchActivity();
     logEvent("activity_open", { guildId: ctx.guildId, userId: ctx.me.discordId, detail: { from: "command" } });
   } catch {
-    return say(i, ctx.c.play.failed, COLOR.pink);
+    return say(i, "wrong", ctx.c.play.failed);
   }
 }
-

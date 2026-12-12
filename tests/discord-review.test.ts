@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createBattleReviews, MistakeDeck, quizMistakes, reviewBlocks, type BattleQuestionView, type Mistake } from "../server/discord/review";
+import { createBattleReviews, MistakeDeck, reviews, quizMistakes, reviewBlocks, type BattleQuestionView, type Mistake } from "../server/discord/review";
 import type { QuizSession } from "../server/discord/handlers/quiz";
 
 const mc: BattleQuestionView = {
@@ -73,7 +73,52 @@ describe("battle reviews", () => {
   });
 });
 
+describe("battle review extras", () => {
+  test("revealing the same question twice lists the mistake once", () => {
+    const { store } = setup();
+    const q = { ...mc, index: 4 };
+    store.reveal("ABC", "T", q, { p1: null }, ["p1"]);
+    store.reveal("ABC", "T", q, { p1: null }, ["p1"]);
+    store.reveal("ABC", "T", { ...q, index: 5 }, { p1: null }, ["p1"]);
+    expect(store.get("ABC", "p1")!.items).toHaveLength(2);
+  });
+
+  test("a battle that never ends is dropped when stale", () => {
+    const { store, advance } = setup();
+    store.reveal("ABC", "T", mc, { p1: null }, ["p1"]);
+    advance(5 * 60);
+    expect(store.get("ABC", "p1")).not.toBeNull();
+    advance(2 * 60);
+    expect(store.get("ABC", "p1")).toBeNull();
+  });
+});
+
+describe("reviews store", () => {
+  test("create, get and expire after 30 minutes", () => {
+    const id = reviews.create({ ownerDiscordId: "d", title: "T", items: [], createdAt: Date.now() });
+    expect(reviews.get(id)!.title).toBe("T");
+    const old = reviews.create({ ownerDiscordId: "d", title: "old", items: [], createdAt: Date.now() - 31 * 60_000 });
+    expect(reviews.get(old)).toBeNull();
+    reviews.delete(id);
+    expect(reviews.get(id)).toBeNull();
+  });
+});
+
 describe("quizMistakes", () => {
+  const q = (prompt: string, data: unknown) => ({ id: prompt, lessonId: "l", type: (data as { type: string }).type, prompt, data, difficulty: 2, activity: null });
+  const session = (questions: unknown[], results: (boolean | null)[], answers: string[]) =>
+    ({ createdAt: 0, discordId: "d", lesson: {}, shown: new Map(), index: 0, questions, results, answers }) as unknown as QuizSession;
+
+  test("tf mistakes, unanswered answers and custom labels", () => {
+    const s = session([q("t?", { type: "tf", answer: true, explanation: "" }), q("m?", { type: "mc", options: ["a", "b"], answer: 0, explanation: "" }), q("skip", { type: "tf", answer: true, explanation: "" })], [false, false, null], ["Niet waar"]);
+    const nl = quizMistakes(s);
+    expect(nl).toHaveLength(2);
+    expect(nl[0]).toMatchObject({ given: "Niet waar", givenShape: "triangle", right: "Waar", rightShape: "diamond" });
+    expect(nl[1]).toMatchObject({ given: null, givenShape: null, right: "a" });
+    const en = quizMistakes(s, { true: "True", false: "False" });
+    expect(en[0]).toMatchObject({ given: "False", right: "True" });
+  });
+
   test("quizMistakes lists the wrong answers of a session", () => {
     const q = (prompt: string, data: unknown) => ({ id: prompt, lessonId: "l", type: (data as { type: string }).type, prompt, data, difficulty: 2, activity: null });
     const s = {

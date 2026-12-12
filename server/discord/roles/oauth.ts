@@ -66,6 +66,17 @@ export function sameState(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** States used once, until they expire: a replayed callback (cookie and code) is refused. */
+const usedStates = new Map<string, number>();
+
+/** True the first time a (verified) state is used; false for a replay. */
+export function claimState(p: OAuthState, now = Date.now()): boolean {
+  for (const [state, exp] of usedStates) if (exp < now) usedStates.delete(state);
+  if (usedStates.has(p.state)) return false;
+  usedStates.set(p.state, p.exp);
+  return true;
+}
+
 export const newState = () => randomBytes(24).toString("base64url");
 
 /** Discord's consent screen. No `prompt=none`: a first-time student must see what they share. */
@@ -92,8 +103,11 @@ export interface TokenSet {
   expires_in: number;
   scope: string;
 }
-/** `status` 0: Discord couldn't be reached; 503: the client id or secret isn't set. */
-export type TokenResult = { ok: true; tokens: TokenSet } | { ok: false; status: number };
+/**
+ * `status` 0: Discord couldn't be reached; 503: the client id or secret isn't set. `error`: the
+ * OAuth error code Discord sent (`invalid_grant`: the grant is gone; `invalid_client`: our secret).
+ */
+export type TokenResult = { ok: true; tokens: TokenSet } | { ok: false; status: number; error?: string };
 
 /** POST /oauth2/token: an authorize code (with the same redirect_uri) or a refresh token. */
 export async function tokenRequest(
@@ -105,7 +119,10 @@ export async function tokenRequest(
   if (grant.grant_type === "authorization_code") form.redirect_uri = redirectUri();
   const res = await discordApi(Routes.oauth2TokenExchange(), { method: "POST", form });
   if (!res) return { ok: false, status: 0 };
-  if (!res.ok) return { ok: false, status: res.status };
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    return { ok: false, status: res.status, ...(typeof body?.error === "string" ? { error: body.error.slice(0, 40) } : {}) };
+  }
   const t = (await res.json().catch(() => null)) as Partial<RESTPostOAuth2AccessTokenResult> | null;
   if (!t?.access_token || !t.refresh_token || typeof t.expires_in !== "number") return { ok: false, status: 502 };
   return { ok: true, tokens: { access_token: t.access_token, refresh_token: t.refresh_token, expires_in: t.expires_in, scope: t.scope ?? "" } };

@@ -146,10 +146,15 @@ export const meDiscordQuery = {
 /** A page load, not a fetch: the server sends the browser on to Discord's consent screen. */
 export const oauthStartUrl = (intent: "roles" | "link") => `/api/discord/oauth/start?intent=${intent}`;
 
-/** Where the OAuth callback lands: /discord/connected?status=… (anything else reads as an error). */
-export type ConnectStatus = "ok" | "taken" | "cancelled" | "expired" | "error";
-const CONNECT_STATUSES: readonly string[] = ["ok", "taken", "cancelled", "expired", "error"];
+/**
+ * Where the OAuth callback (or /start, when one-click linking isn't set up) lands:
+ * /discord/connected?status=…&intent=…&name=…. Any other status reads as an error.
+ */
+export type ConnectStatus = "ok" | "taken" | "cancelled" | "expired" | "error" | "unavailable";
+const CONNECT_STATUSES: readonly string[] = ["ok", "taken", "cancelled", "expired", "error", "unavailable"];
 export const connectStatus = (s: string | null): ConnectStatus => (s && CONNECT_STATUSES.includes(s) ? (s as ConnectStatus) : "error");
+/** The linked Discord account's name from the URL: plain text, at most 40 characters. */
+export const connectedName = (s: string | null) => (s ? Array.from(s).slice(0, 40).join("").trim() : "");
 
 /** Link codes: 8 characters, shown as ABCD-EFGH. Accepts lowercase, dashes and spaces. */
 export const normalizeLinkCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");

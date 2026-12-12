@@ -16,7 +16,10 @@ const identity = await import("../server/discord/identity");
 const roles = await import("../server/discord/roles");
 const config = await import("../server/discord/config");
 const { signActivityToken } = await import("../server/discord/activity");
-const { awardXpOnly, onXpChanged } = await import("../server/lib/game");
+const { recentErrors } = await import("../server/discord/events");
+const { pushAll } = await import("../server/discord/roles/push");
+const game = await import("../server/lib/game");
+const { awardXpOnly, onXpChanged } = game;
 
 const APP = "223456789012345678";
 const SECRET = "roles-client-secret";
@@ -61,6 +64,11 @@ const discordUser = (id: string, username: string, global_name: string | null = 
   Response.json({ id, username, discriminator: "0", global_name, avatar: null, locale: "nl", mfa_enabled: false, flags: 0, public_flags: 0, premium_type: 0 });
 const echo: Handler = (c) => Response.json(JSON.parse(c.body));
 const pushes = () => calls.filter((c) => c.method === "PUT" && c.path === PUSH);
+
+/** Under fake timers (Bun.sleep is faked too): lets promise chains run, until `done` or a while. */
+async function settle(done = () => false) {
+  for (let i = 0; i < 500 && !done(); i++) await Promise.resolve();
+}
 
 /** Waits for background work (an unlink drops roles without blocking the answer). */
 async function until(cond: () => boolean, ms = 2000) {
@@ -137,6 +145,15 @@ async function callback(query: string, cookie: string) {
   return { status: r.status, location: r.headers.get("location"), setCookie: r.headers.getSetCookie() };
 }
 const connected = (status: string) => `/discord/connected?status=${status}`;
+/** GET /start without following it: where it sends the browser. */
+async function startAt(intent: string, o: { referer?: string; cookie?: string } = {}) {
+  const r = await app.request(`/api/discord/oauth/start?intent=${intent}`, {
+    headers: { cookie: o.cookie ?? "", "x-test-ip": "198.62.200.1", ...(o.referer ? { referer: o.referer } : {}) },
+  });
+  expect(r.status).toBe(302);
+  expect(r.headers.get("content-type") ?? "").not.toContain("json");
+  return r.headers.get("location");
+}
 
 /** Discord says the redirect URL is registered (what the owner does once in the portal). */
 async function redirectRegistered(uris = [REDIRECT]) {
@@ -259,7 +276,7 @@ describe("app setup at bot start", () => {
     expect(roles.rolesStatus()).toEqual({ metadata: true, verificationUrl: VERIFY, expectedVerificationUrl: VERIFY, redirectUri: REDIRECT, redirectRegistered: false, connected: 0 });
     // The redirect URL isn't in the portal yet: no one-click linking.
     expect(roles.oauthReady()).toBe(false);
-    expect((await req("/api/discord/oauth/start?intent=roles", cookies.cas)).status).toBe(404);
+    expect(await startAt("roles", { cookie: cookies.cas })).toBe(`${connected("unavailable")}&intent=roles`);
 
     // The next start: nothing changed, so nothing is sent again. The owner added the redirect meanwhile.
     application.redirect_uris = [REDIRECT];
@@ -270,20 +287,123 @@ describe("app setup at bot start", () => {
     expect(roles.oauthReady()).toBe(true);
   });
 
-  test("the admin page reads the redirects again and shows the Linked Roles status", async () => {
+  test("Discord unreachable at bot start: logged, then tried again every 10 minutes until it works", async () => {
     await redirectRegistered([]);
-    expect(roles.oauthReady()).toBe(false);
-    fakeDiscord({ "GET /api/v10/applications/@me": () => Response.json({ id: APP, redirect_uris: [REDIRECT], role_connections_verification_url: VERIFY }) });
-    const r = await req("/api/admin/discord", cookies.admin);
-    expect(r.status).toBe(200);
-    const v = (await r.json()) as { roles: Record<string, unknown>; oauthReady: boolean };
-    expect(v.roles).toMatchObject({ redirectUri: REDIRECT, redirectRegistered: true, verificationUrl: VERIFY, expectedVerificationUrl: VERIFY });
-    expect(v.oauthReady).toBe(true);
+    let up = false;
+    let application = { id: APP, redirect_uris: [REDIRECT], role_connections_verification_url: null as string | null };
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    fakeDiscord({
+      "GET /api/v10/applications/@me": () => (up ? Response.json(application) : new Response("upstream", { status: 503 })),
+      "PATCH /api/v10/applications/@me": (c) => {
+        application = { ...application, ...JSON.parse(c.body) };
+        return Response.json(application);
+      },
+      [`PUT /api/v10/applications/${APP}/role-connections/metadata`]: echo,
+    });
+    const gets = () => calls.filter((c) => c.method === "GET").length;
+    const patched = () => calls.some((c) => c.method === "PATCH");
+    try {
+      jest.useFakeTimers();
+      try {
+        await roles.syncRoles(APP);
+        // Reconnected while Discord is still down: still one retry waiting, not two.
+        await roles.syncRoles(APP);
+        expect(gets()).toBe(2);
+        expect(recentErrors()[0]).toMatchObject({ where: "linked roles" });
+        expect(recentErrors()[0]!.message).toContain("503");
+        expect(patched()).toBe(false);
+        expect(roles.oauthReady()).toBe(false);
+
+        up = true;
+        jest.advanceTimersByTime(10 * 60_000 - 1000);
+        await settle();
+        expect(gets()).toBe(2);
+        jest.advanceTimersByTime(1000);
+        await settle(patched);
+        // One retry for both failed starts; the verification URL goes with it.
+        expect(gets()).toBe(3);
+        expect(JSON.parse(calls.find((c) => c.method === "PATCH")!.body)).toEqual({ role_connections_verification_url: VERIFY });
+        expect(roles.oauthReady()).toBe(true);
+        // Done: no more retries.
+        jest.advanceTimersByTime(60 * 60_000);
+        await settle();
+        expect(gets()).toBe(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    } finally {
+      logged.mockRestore();
+    }
   });
 
-  test("start: logged in only; sends the browser to Discord with a 10-minute state cookie", async () => {
+  test("the admin page asks Discord at most once a minute (a failed read included), not on every poll", async () => {
+    const t0 = Date.now();
+    let up = true;
+    const view = async () => {
+      const r = await req("/api/admin/discord", cookies.admin);
+      expect(r.status).toBe(200);
+      return (await r.json()) as { roles: Record<string, unknown>; oauthReady: boolean };
+    };
+    const gets = () => calls.filter((c) => c.method === "GET").length;
+    try {
+      // Read just now (as at bot start): no redirect yet.
+      setSystemTime(new Date(t0));
+      await redirectRegistered([]);
+      fakeDiscord({
+        "GET /api/v10/applications/@me": () =>
+          up ? Response.json({ id: APP, redirect_uris: [REDIRECT], role_connections_verification_url: VERIFY }) : new Response("down", { status: 503 }),
+      });
+      expect((await view()).oauthReady).toBe(false);
+      setSystemTime(new Date(t0 + 30_000));
+      expect((await view()).oauthReady).toBe(false);
+      expect(gets()).toBe(0);
+
+      // A minute on: read again, and the redirect the owner added shows up.
+      setSystemTime(new Date(t0 + 61_000));
+      const v = await view();
+      expect(gets()).toBe(1);
+      expect(v.roles).toMatchObject({ redirectUri: REDIRECT, redirectRegistered: true, verificationUrl: VERIFY, expectedVerificationUrl: VERIFY });
+      expect(v.oauthReady).toBe(true);
+
+      // Discord down: one try, the last known state stays, and no new try within the minute.
+      up = false;
+      setSystemTime(new Date(t0 + 122_000));
+      expect((await view()).oauthReady).toBe(true);
+      expect(gets()).toBe(2);
+      setSystemTime(new Date(t0 + 150_000));
+      await view();
+      expect(gets()).toBe(2);
+      up = true;
+      setSystemTime(new Date(t0 + 183_000));
+      await view();
+      expect(gets()).toBe(3);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("start is a page load: logged out → login, then back to the page that started it", async () => {
     await redirectRegistered();
-    expect((await req("/api/discord/oauth/start?intent=roles")).status).toBe(401);
+    expect(await startAt("link", { referer: `${SITE}/profile` })).toBe("/login?from=%2Fprofile");
+    expect(await startAt("roles", { referer: `${SITE}/profile` })).toBe("/login?from=%2Fprofile");
+    expect(await startAt("roles", { referer: `${SITE}/discord/roles` })).toBe("/login?from=%2Fdiscord%2Froles");
+    // No usable referer: the page of that flow.
+    expect(await startAt("roles")).toBe("/login?from=%2Fdiscord%2Froles");
+    expect(await startAt("link")).toBe("/login?from=%2Fprofile");
+    expect(await startAt("link", { referer: "https://evil.example/profile" })).toBe("/login?from=%2Fprofile");
+    expect(await startAt("link", { referer: `${SITE}/login` })).toBe("/login?from=%2Fprofile");
+    expect(await startAt("link", { referer: `${SITE}/discord/connected?status=error&intent=link` })).toBe("/login?from=%2Fprofile");
+    expect(await startAt("link", { referer: `${SITE}/api/me/discord` })).toBe("/login?from=%2Fprofile");
+  });
+
+  test("start: not set up → a page that says so (logged in or not), never JSON", async () => {
+    await redirectRegistered([]);
+    expect(await startAt("roles", { cookie: cookies.cas })).toBe(`${connected("unavailable")}&intent=roles`);
+    expect(await startAt("link")).toBe(`${connected("unavailable")}&intent=link`);
+  });
+
+  test("start: logged in, sends the browser to Discord with a 10-minute state cookie", async () => {
+    await redirectRegistered();
     const s = await start(cookies.cas, "link");
     expect(`${s.to.origin}${s.to.pathname}`).toBe("https://discord.com/oauth2/authorize");
     expect(Object.fromEntries(s.to.searchParams)).toEqual({
@@ -318,7 +438,8 @@ describe("callback", () => {
     const before = Date.now();
     const r = await callback(`code=c0de&state=${s.state}`, `${cookies.anna}; ${s.cookie}`);
     expect(r.status).toBe(302);
-    expect(r.location).toBe(`${connected("ok")}&intent=link`);
+    // The linked account's name, for the page to show (URL-encoded).
+    expect(r.location).toBe(`${connected("ok")}&intent=link&name=Anna+D`);
     expect(r.setCookie.some((c) => c.startsWith("wr_doauth=;") && c.includes("Max-Age=0"))).toBe(true);
 
     expect(form(calls.find((c) => c.path === TOKEN))).toEqual({ client_id: APP, client_secret: SECRET, grant_type: "authorization_code", code: "c0de", redirect_uri: REDIRECT });
@@ -349,20 +470,23 @@ describe("callback", () => {
     const s = await start(cookies.cas);
     fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("cas"), "GET /api/v10/users/@me": () => discordUser("4002", "bram_dc"), [`PUT ${PUSH}`]: echo });
     const r = await callback(`code=c0de&state=${s.state}`, `${cookies.cas}; ${s.cookie}`);
-    expect(r.location).toBe(connected("taken"));
+    expect(r.location).toBe(`${connected("taken")}&intent=roles`);
     expect(identity.linkForUser("dr-bram")?.discordUserId).toBe("4002");
     expect(identity.linkForUser(ids.cas)).toBeNull();
     expect(oauthRow("4002")).toBeNull();
     expect(pushes()).toHaveLength(0);
   });
 
-  test("callback: user cancelled → status=cancelled", async () => {
-    const s = await start(cookies.cas);
+  test("callback: user cancelled → status=cancelled, with the flow once the state checks out", async () => {
+    const s = await start(cookies.cas, "link");
     fakeDiscord({});
-    const r = await callback(`error=access_denied&error_description=The+resource+owner+or+authorization+server+denied+the+request&state=${s.state}`, `${cookies.cas}; ${s.cookie}`);
+    const deny = "error=access_denied&error_description=The+resource+owner+or+authorization+server+denied+the+request";
+    const r = await callback(`${deny}&state=${s.state}`, `${cookies.cas}; ${s.cookie}`);
     expect(r.status).toBe(302);
-    expect(r.location).toBe(connected("cancelled"));
+    expect(r.location).toBe(`${connected("cancelled")}&intent=link`);
     expect(r.setCookie.some((c) => c.startsWith("wr_doauth=;"))).toBe(true);
+    // Without the state cookie nothing is known about the flow.
+    expect((await callback(`${deny}&state=${s.state}`, cookies.cas)).location).toBe(connected("cancelled"));
     expect(calls).toHaveLength(0);
   });
 
@@ -381,9 +505,10 @@ describe("callback", () => {
     const s = await start(cookies.cas);
     fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("cas"), "GET /api/v10/users/@me": () => discordUser("4009", "cas_dc"), [`PUT ${PUSH}`]: echo });
     // Logged out: the state cookie but no session. Never a 401.
-    expect(await callback(`code=c0de&state=${s.state}`, s.cookie)).toMatchObject({ status: 302, location: connected("expired") });
-    // Another student's session with this state cookie.
-    expect((await callback(`code=c0de&state=${s.state}`, `${cookies.dirk}; ${s.cookie}`)).location).toBe(connected("expired"));
+    expect(await callback(`code=c0de&state=${s.state}`, s.cookie)).toMatchObject({ status: 302, location: `${connected("expired")}&intent=roles` });
+    // Another student's session with a fresh state cookie.
+    const t = await start(cookies.cas);
+    expect((await callback(`code=c0de&state=${t.state}`, `${cookies.dirk}; ${t.cookie}`)).location).toBe(`${connected("expired")}&intent=roles`);
     // A state that doesn't match the cookie.
     expect((await callback("code=c0de&state=something-else", `${cookies.cas}; ${s.cookie}`)).location).toBe(connected("expired"));
     // A cookie older than 10 minutes.
@@ -400,7 +525,7 @@ describe("callback", () => {
     try {
       let s = await start(cookies.cas);
       fakeDiscord({ [`POST ${TOKEN}`]: () => Response.json({ error: "invalid_grant", error_description: 'Invalid "code" in request.' }, { status: 400 }) });
-      expect(await callback(`code=used&state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).toMatchObject({ status: 302, location: connected("error") });
+      expect(await callback(`code=used&state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).toMatchObject({ status: 302, location: `${connected("error")}&intent=roles` });
 
       s = await start(cookies.cas);
       fakeDiscord({});
@@ -408,10 +533,10 @@ describe("callback", () => {
         if (new URL(new Request(input, init).url).hostname === "discord.com") throw new TypeError("fetch failed");
         return realFetch(input, init);
       }) as unknown as typeof fetch;
-      expect(await callback(`code=c0de&state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).toMatchObject({ status: 302, location: connected("error") });
+      expect(await callback(`code=c0de&state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).toMatchObject({ status: 302, location: `${connected("error")}&intent=roles` });
 
-      s = await start(cookies.cas);
-      expect(await callback(`state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).toMatchObject({ status: 302, location: connected("error") });
+      s = await start(cookies.cas, "link");
+      expect(await callback(`state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).toMatchObject({ status: 302, location: `${connected("error")}&intent=link` });
       expect(identity.linkForUser(ids.cas)).toBeNull();
       // Logged for the admin page, without the code.
       expect(logged.mock.calls.length).toBeGreaterThan(0);
@@ -432,7 +557,7 @@ describe("callback", () => {
       [`POST ${REVOKE}`]: () => Response.json({}),
     });
     const r = await callback(`code=c0de&state=${s.state}`, `${cookies.dirk}; ${s.cookie}`);
-    expect(r.location).toBe(`${connected("ok")}&intent=roles`);
+    expect(r.location).toBe(`${connected("ok")}&intent=roles&name=dirk_new`);
     expect(identity.linkForUser(ids.dirk)?.discordUserId).toBe("4004");
     expect(oauthRow("4004")?.userId).toBe(ids.dirk);
 
@@ -441,6 +566,29 @@ describe("callback", () => {
     expect(JSON.parse(drop.body)).toEqual({ metadata: {} });
     expect(form(calls.find((c) => c.path === REVOKE))).toMatchObject({ token: "rt-old", client_id: APP, client_secret: SECRET });
     expect(pushes().find((c) => c.auth === "Bearer at-new")).toBeDefined();
+  });
+
+  test("callback: a state works once; a replay is refused before Discord is asked", async () => {
+    const s = await start(cookies.dirk, "link");
+    fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("dirk"), "GET /api/v10/users/@me": () => discordUser("4004", "dirk_new"), [`PUT ${PUSH}`]: echo });
+    expect((await callback(`code=c0de&state=${s.state}`, `${cookies.dirk}; ${s.cookie}`)).location).toBe(`${connected("ok")}&intent=link&name=dirk_new`);
+    // The same callback again (a captured cookie and code).
+    expect((await callback(`code=c0de&state=${s.state}`, `${cookies.dirk}; ${s.cookie}`)).location).toBe(`${connected("expired")}&intent=link`);
+    expect(calls.filter((c) => c.path === TOKEN)).toHaveLength(1);
+  });
+
+  test("callback: the account name in the redirect is URL-encoded and capped at 40 characters", async () => {
+    const s = await start(cookies.cas);
+    // The 40th character is an emoji (two UTF-16 units): kept whole, the rest cut.
+    fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("cas"), "GET /api/v10/users/@me": () => discordUser("4006", "cas_dc", `<b>${"a".repeat(36)}🎉 & more`), [`PUT ${PUSH}`]: echo });
+    const r = await callback(`code=c0de&state=${s.state}`, `${cookies.cas}; ${s.cookie}`);
+    expect(r.location).toBe(`${connected("ok")}&intent=roles&name=%3Cb%3E${"a".repeat(36)}%F0%9F%8E%89`);
+    expect(identity.linkForUser(ids.cas)?.discordName).toBe(`<b>${"a".repeat(36)}🎉`);
+
+    const t = await start(cookies.cas);
+    fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("cas"), "GET /api/v10/users/@me": () => discordUser("4006", "cas_dc", 'Bo & "Co" ✨'), [`PUT ${PUSH}`]: echo });
+    const name = new URL(`http://x${(await callback(`code=c0de&state=${t.state}`, `${cookies.cas}; ${t.cookie}`)).location}`).searchParams.get("name");
+    expect(name).toBe('Bo & "Co" ✨');
   });
 });
 
@@ -485,7 +633,7 @@ describe("push", () => {
     expect(row.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 604800_000);
   });
 
-  test("push: a revoked refresh deletes the row", async () => {
+  test("push: Discord saying the grant is gone (invalid_grant) deletes the row", async () => {
     user("dr-gert");
     identity.linkDiscordAccount("dr-gert", { id: "4012", username: "gert_dc" });
     seedRow("4012", "dr-gert", "old", { expiresAt: Date.now() - 1000 });
@@ -494,6 +642,34 @@ describe("push", () => {
     expect(await roles.pushRoles("4012")).toBe("dropped");
     expect(oauthRow("4012")).toBeNull();
     expect(pushes()).toHaveLength(0);
+  });
+
+  test("push: our client refused (invalid_client) or another refusal keeps the row, logs it, and pushes later", async () => {
+    user("dr-ilse");
+    identity.linkDiscordAccount("dr-ilse", { id: "4015", username: "ilse_dc" });
+    seedRow("4015", "dr-ilse", "old", { expiresAt: Date.now() - 1000 });
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // The client secret was just reset in the portal: not the student's doing.
+      fakeDiscord({ [`POST ${TOKEN}`]: () => Response.json({ error: "invalid_client" }, { status: 401 }), [`PUT ${PUSH}`]: echo });
+      await pushAll();
+      expect(oauthRow("4015")).not.toBeNull();
+      expect(pushes()).toHaveLength(0);
+      expect(recentErrors()[0]).toMatchObject({ where: "roles push" });
+      expect(recentErrors()[0]!.message).toContain("invalid_client");
+
+      fakeDiscord({ [`POST ${TOKEN}`]: () => Response.json({ error: "invalid_request" }, { status: 400 }), [`PUT ${PUSH}`]: echo });
+      await expect(roles.pushRoles("4015")).rejects.toThrow("invalid_request");
+      expect(oauthRow("4015")).not.toBeNull();
+
+      // Fixed: the push goes through later with the same grant.
+      fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("ilse"), [`PUT ${PUSH}`]: echo });
+      expect(await roles.pushRoles("4015")).toBe("pushed");
+      expect(form(calls[0])).toMatchObject({ grant_type: "refresh_token", refresh_token: "rt-old" });
+      expect(pushes()[0]!.auth).toBe("Bearer at-ilse");
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   test("push: Discord down keeps the row for a later try", async () => {
@@ -518,6 +694,22 @@ describe("push", () => {
 });
 
 describe("keeping roles fresh", () => {
+  test("startRoles subscribes once and sets one daily timer, even when called twice", () => {
+    const subscribe = spyOn(game, "onXpChanged").mockImplementation(() => () => {});
+    const every = spyOn(globalThis, "setInterval").mockImplementation((() => ({ unref() {} })) as never);
+    try {
+      roles.startRoles();
+      roles.startRoles();
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      expect(subscribe.mock.calls[0]![0]).toBe(roles.pushSoon);
+      expect(every).toHaveBeenCalledTimes(1);
+      expect(every.mock.calls[0]![1]).toBe(60_000);
+    } finally {
+      subscribe.mockRestore();
+      every.mockRestore();
+    }
+  });
+
   test("awardXpOnly notifies onXpChanged listeners, a throwing listener doesn't break it", async () => {
     user("dr-ivo");
     const seen: string[] = [];
@@ -589,6 +781,19 @@ describe("keeping roles fresh", () => {
 });
 
 describe("unlinking", () => {
+  test("relinking with a code drops the previous Discord account's roles", async () => {
+    user("dr-otto");
+    identity.linkDiscordAccount("dr-otto", { id: "4040", username: "otto_old" });
+    seedRow("4040", "dr-otto", "otto");
+    fakeDiscord({ [`PUT ${PUSH}`]: echo, [`POST ${REVOKE}`]: () => Response.json({}) });
+    const { code } = identity.createLinkCode({ id: "4041", username: "otto_new" });
+    expect(identity.confirmLinkCode(code, "dr-otto")).toMatchObject({ ok: true, discordUserId: "4041" });
+    await until(() => !oauthRow("4040"));
+    expect(pushes().map((c) => [c.auth, JSON.parse(c.body)])).toEqual([["Bearer at-otto", { metadata: {} }]]);
+    expect(form(calls.find((c) => c.path === REVOKE))).toMatchObject({ token: "rt-otto", token_type_hint: "refresh_token" });
+    expect(identity.linkForUser("dr-otto")?.discordUserId).toBe("4041");
+  });
+
   test("unlink drops the role connection", async () => {
     identity.linkDiscordAccount(ids.finn, { id: "4030", username: "finn_dc" });
     seedRow("4030", ids.finn, "finn");

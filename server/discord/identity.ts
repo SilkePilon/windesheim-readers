@@ -28,7 +28,8 @@ export interface Identity {
 }
 
 export const guestId = (discordId: string) => `discord:${discordId}`;
-const discordName = (u: DiscordUserLike) => (u.globalName || u.username).slice(0, 40);
+/** At most 40 characters, cut between characters: never half an emoji. */
+const discordName = (u: DiscordUserLike) => Array.from(u.globalName || u.username).slice(0, 40).join("");
 
 export function linkedUser(discordId: string) {
   return (

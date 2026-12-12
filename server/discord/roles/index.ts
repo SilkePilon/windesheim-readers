@@ -20,51 +20,121 @@ import { discordApi, fetchMe, redirectUri, tokenRequest, verificationUrl } from 
 import { appId, connectRoles, pushAll, pushLater, pushSoon } from "./push";
 
 export { metadataFor } from "./metadata";
-export { authorizeUrl, newState, sameState, signState, verifyState, STATE_COOKIE, STATE_TTL_MS, type OAuthIntent } from "./oauth";
+export { authorizeUrl, claimState, newState, sameState, signState, verifyState, STATE_COOKIE, STATE_TTL_MS, type OAuthIntent } from "./oauth";
 export { dropRoles, pushRoles, pushSoon, rolesOn } from "./push";
 
 // ---------- the application at Discord ----------
 
 /** What Discord has for this application; null until read (bot start, admin page). */
 let app: { verificationUrl: string | null; redirectUris: string[] } | null = null;
+/** When Discord was last asked, whatever the answer. */
+let appAskedAt = 0;
 const remember = (a: Partial<APIApplication> | null) => {
   if (a) app = { verificationUrl: a.role_connections_verification_url ?? null, redirectUris: a.redirect_uris ?? [] };
 };
 
-/** GET /applications/@me (bot token): the verification URL and the redirects the owner added. */
-export async function refreshAppInfo(timeoutMs?: number) {
+/** GET /applications/@me (bot token). null when read (or there's no bot token), else why not. */
+async function readApp(timeoutMs?: number): Promise<string | null> {
+  appAskedAt = Date.now();
   const token = getDiscordConfig().token;
   if (!token) {
     app = null;
-    return;
+    return null;
   }
   const res = await discordApi(Routes.currentApplication(), { auth: `Bot ${token}`, timeoutMs });
-  if (res?.ok) remember((await res.json().catch(() => null)) as APIApplication | null);
+  if (!res?.ok) return res ? String(res.status) : "unreachable";
+  const body = (await res.json().catch(() => null)) as APIApplication | null;
+  if (!body) return "unreadable";
+  remember(body);
+  return null;
 }
 
 /**
- * At bot start: register the metadata (only when it changed) and point the verification URL at
- * the site (only when it differs). A refusal is logged and tried again at the next start.
+ * The verification URL and the redirects the owner added, from Discord. `maxAgeMs`: not when
+ * Discord was asked that recently (a failed try included), for the admin page, which polls.
+ * True when they're known.
+ */
+export async function refreshAppInfo(timeoutMs?: number, maxAgeMs = 0): Promise<boolean> {
+  if (maxAgeMs > 0 && Date.now() - appAskedAt < maxAgeMs) return app !== null;
+  return (await readApp(timeoutMs)) === null && app !== null;
+}
+
+/** A setup round that couldn't finish (Discord down) is tried again this much later, until it does. */
+const SYNC_RETRY_MS = 10 * 60_000;
+let retry: ReturnType<typeof setTimeout> | null = null;
+let retryApp: string | null = null;
+
+/**
+ * At bot start: read the application, register the metadata (only when it changed) and point the
+ * verification URL at the site (only when it differs). What fails is logged and the whole round is
+ * tried again in 10 minutes (one timer, however often the bot reconnects), so one-click linking
+ * doesn't silently stay off.
  */
 export async function syncRoles(application: string) {
+  retryApp = application;
+  let done = false;
+  try {
+    done = await syncOnce(application);
+  } finally {
+    if (done) stopRetry();
+    else retrySync();
+  }
+}
+
+/** One setup round. False when something has to be tried again. */
+async function syncOnce(application: string): Promise<boolean> {
   const token = getDiscordConfig().token;
-  if (!token) return;
+  if (!token) return true;
   const auth = `Bot ${token}`;
-  await refreshAppInfo();
+  let done = true;
+  const unread = await readApp();
+  if (unread) {
+    recordError("linked roles", new Error(`reading the application failed (${unread})`));
+    done = false;
+  }
   const hash = metadataHash(application);
   if (getSync<string>("roles-meta") !== hash) {
     const res = await discordApi(Routes.applicationRoleConnectionMetadata(application), { method: "PUT", auth, json: ROLE_METADATA });
     if (res?.ok) {
       setSync("roles-meta", hash);
       console.log("[discord] registered the Linked Roles metadata");
-    } else recordError("linked roles", new Error(`metadata registration failed (${res?.status ?? "unreachable"})`));
+    } else {
+      recordError("linked roles", new Error(`metadata registration failed (${res?.status ?? "unreachable"})`));
+      done = false;
+    }
   }
   const want = verificationUrl();
-  if (app && app.verificationUrl !== want) {
+  if (!unread && app && app.verificationUrl !== want) {
     const res = await discordApi(Routes.currentApplication(), { method: "PATCH", auth, json: { role_connections_verification_url: want } });
     if (res?.ok) remember((await res.json().catch(() => null)) as APIApplication | null);
-    else recordError("linked roles", new Error(`verification URL update failed (${res?.status ?? "unreachable"})`));
+    else {
+      recordError("linked roles", new Error(`verification URL update failed (${res?.status ?? "unreachable"})`));
+      done = false;
+    }
   }
+  return done;
+}
+
+function retrySync() {
+  if (retry) return;
+  retry = setTimeout(() => {
+    retry = null;
+    if (!retryApp) return;
+    syncOnce(retryApp)
+      .then((done) => {
+        if (!done) retrySync();
+      })
+      .catch((err) => {
+        recordError("linked roles", err);
+        retrySync();
+      });
+  }, SYNC_RETRY_MS);
+  retry.unref?.();
+}
+
+function stopRetry() {
+  if (retry) clearTimeout(retry);
+  retry = null;
 }
 
 export interface RolesStatus {
@@ -105,7 +175,7 @@ export function oauthReady() {
 export async function completeOAuth(code: string, userId: string): Promise<"ok" | "taken" | "error"> {
   const tok = await tokenRequest({ grant_type: "authorization_code", code });
   if (!tok.ok) {
-    recordError("oauth callback", new Error(`code exchange failed (${tok.status || "unreachable"})`));
+    recordError("oauth callback", new Error(`code exchange failed (${[tok.status || "unreachable", tok.error].filter(Boolean).join(" ")})`));
     return "error";
   }
   const me = await fetchMe(tok.tokens.access_token);

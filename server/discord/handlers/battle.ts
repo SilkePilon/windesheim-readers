@@ -24,7 +24,8 @@ import {
   type BattleEvent,
   type Participant,
 } from "../../live/battle";
-import { COUNT_MAX, COUNT_MIN, QUESTION_SECONDS, type BattleSettings } from "../../../shared/battle";
+import { COUNT_MAX, COUNT_MIN, DISCORD_DEFAULT_SECONDS, QUESTION_SECONDS, type BattleSettings } from "../../../shared/battle";
+import { mp3Info } from "../../lib/audio-codec";
 import type { Ctx } from "../context";
 import { guildSettings, lessonsInScope, scopedLesson } from "../guilds";
 import { copy, type Copy, type Loc } from "../i18n";
@@ -32,6 +33,7 @@ import { logEvent, recordError } from "../events";
 import { PodiumCard, renderCard } from "../cards";
 import { GuildVoice } from "../voice/guild-voice";
 import { speech, ttsAvailable } from "../voice/tts";
+import { readingMs } from "../voice/reading";
 import { ANSWER_MARK, ButtonStyle, COLOR, LETTERS, bar, button, card, cid, clip, gallery, linkButton, md, relTime, row, sep, siteUrl, text, v2, v2edit } from "../ui";
 import { setVoiceStatus } from "../voice-status";
 import { getClient } from "../client";
@@ -78,6 +80,8 @@ interface DiscordBattle {
   hurryTimers: ReturnType<typeof setTimeout>[];
   unsubscribe: () => void;
   spoken: Map<number, Promise<string | null>>;
+  /** Length of each spoken question (null: no speech for it). */
+  spokenMs: Map<number, number | null>;
   podium: AttachmentBuilder | null;
 }
 
@@ -117,7 +121,8 @@ function standings(c: Copy, ranking: { name: string; score: number }[], max = 5)
 }
 
 function header(b: DiscordBattle, c: Copy) {
-  return `## ⚔️ ${c.battle.title}\n**${md(b.title)}** · ${c.battle.settings(b.count, b.seconds)}`;
+  const settings = b.voice && b.speak ? c.battle.settingsRead(b.count, b.seconds) : c.battle.settings(b.count, b.seconds);
+  return `## ⚔️ ${c.battle.title}\n**${md(b.title)}** · ${settings}`;
 }
 
 /** Host (or Manage Server) only; it stays on the board for the whole game. */
@@ -259,13 +264,30 @@ function spokenText(b: DiscordBattle, index: number) {
   return c.battle.spoken(index + 1, q.prompt) + opts;
 }
 
-/** Synthesize every question while the lobby fills up (cached on disk). */
+/** Synthesize every question while the lobby fills up (cached on disk), and measure it. */
 function prepareSpeech(b: DiscordBattle) {
   const total = getRoom(b.code)?.snapshot().total as number | undefined;
   for (let i = 0; i < (total ?? 0); i++) {
     const t = spokenText(b, i);
-    if (t) b.spoken.set(i, speech(t, b.loc).catch((err) => (recordError("battle speech", err), null)));
+    if (!t) continue;
+    const job = speech(t, b.loc).catch((err) => (recordError("battle speech", err), null));
+    b.spoken.set(i, job);
+    void job.then(async (path) => {
+      if (!path) return void b.spokenMs.set(i, null);
+      try {
+        b.spokenMs.set(i, mp3Info(new Uint8Array(await Bun.file(path).arrayBuffer())).durationMs);
+      } catch {
+        /* not measurable: the estimate stays */
+      }
+    });
   }
+}
+
+/** Extra time for a question the bot reads aloud in the call: the answer time starts after it. */
+function readingFor(b: DiscordBattle, index: number) {
+  if (!b.voice || !b.speak) return 0;
+  const t = spokenText(b, index);
+  return t ? readingMs(b.spokenMs.get(index), t) : 0;
 }
 
 function onVoiceEvent(b: DiscordBattle, msg: BattleEvent) {
@@ -408,6 +430,8 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
   const settingsG = guildSettings(input.guildId);
   const loc = settingsG.locale;
   const c = copy(loc);
+  // The room asks for each question's reading time when it starts; the board exists by then.
+  let board: DiscordBattle | null = null;
   const res = await createRoom({
     host: input.host,
     hostPlays: input.hostPlays,
@@ -416,6 +440,7 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
     settings: { questionSeconds: input.seconds },
     origin: "discord",
     autoAdvanceMs: AUTO_ADVANCE_MS,
+    readingMs: (index) => (board ? readingFor(board, index) : 0),
   });
   if (!res.ok) return { ok: false, error: res.error === "NOT_ENOUGH_QUESTIONS" ? c.battle.notEnough : c.battle.noLessons };
   const room = res.room;
@@ -446,8 +471,10 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
     hurryTimers: [],
     unsubscribe: () => {},
     spoken: new Map(),
+    spokenMs: new Map(),
     podium: null,
   };
+  board = b;
   battles.set(b.code, b);
   b.unsubscribe = observeRoom(b.code, (msg) => onRoomEvent(b, msg));
 
@@ -514,8 +541,8 @@ export async function onBattleCommand(i: ChatInputCommandInteraction, ctx: Ctx) 
   }
   if (!lessonIds.length) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.noContent))], { ephemeral: true }));
   const count = Math.min(COUNT_MAX, Math.max(COUNT_MIN, i.options.getInteger("questions") ?? 10));
-  const secondsRaw = i.options.getInteger("seconds") ?? 20;
-  const seconds = (QUESTION_SECONDS as readonly number[]).includes(secondsRaw) ? (secondsRaw as BattleSettings["questionSeconds"]) : 20;
+  const secondsRaw = i.options.getInteger("seconds") ?? DISCORD_DEFAULT_SECONDS;
+  const seconds = ((QUESTION_SECONDS as readonly number[]).includes(secondsRaw) ? secondsRaw : DISCORD_DEFAULT_SECONDS) as BattleSettings["questionSeconds"];
   await i.deferReply();
   const res = await startBattle({
     guildId: ctx.guildId,

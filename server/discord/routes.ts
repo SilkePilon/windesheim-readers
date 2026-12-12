@@ -10,7 +10,7 @@ import { requireAdmin, requireUser, type AppEnv } from "../middleware";
 import { RateLimiter } from "../lib/rate-limit";
 import { clientIp } from "../lib/client-ip";
 import { endRoom, siteParticipant, startRoom } from "../live/battle";
-import { COUNT_MAX, COUNT_MIN, QUESTION_SECONDS, type BattleSettings } from "../../shared/battle";
+import { COUNT_MAX, COUNT_MIN, DISCORD_DEFAULT_SECONDS, QUESTION_SECONDS, type BattleSettings } from "../../shared/battle";
 import { discordConfigPublic, getDiscordConfig, updateDiscordConfig } from "./config";
 import { botStatus, inviteUrl, restartBot, stopBot } from "./bot";
 import { getClient } from "./client";
@@ -71,7 +71,7 @@ const battleBody = z
       .number()
       .int()
       .refine((v) => (QUESTION_SECONDS as readonly number[]).includes(v))
-      .default(20),
+      .default(DISCORD_DEFAULT_SECONDS),
   })
   .strict();
 

@@ -43,6 +43,9 @@ test("battle engine: guests, auto-advance, observers and Activity instances", as
     expect(r.hostNotPlayer).toBe(0);
     expect(r.closed).toEqual(["bot"]);
     expect(r.secondGone).toBe(true);
+    expect(r.plainDuration).toBe(20_000);
+    expect(r.readingDuration).toBe(14_000);
+    expect(r.readingAsked).toEqual([0]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -60,7 +63,7 @@ test("discord battle board: the host can stop it during questions and reveals", 
     const out = await new Response(proc.stdout).text();
     expect(await proc.exited, await new Response(proc.stderr).text()).toBe(0);
     const r = JSON.parse(out.trim().split("\n").pop()!);
-    expect(r).toEqual({ questionHasStop: true, revealHasStop: true, playerRefused: true, hostStopped: true });
+    expect(r).toEqual({ questionHasStop: true, revealHasStop: true, playerRefused: true, hostStopped: true, defaultSeconds: 30 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

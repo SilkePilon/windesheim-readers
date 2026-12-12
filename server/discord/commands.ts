@@ -48,8 +48,8 @@ export function commandDefinitions(): RESTPostAPIApplicationCommandsJSONBody[] {
       .addIntegerOption((o) =>
         o
           .setName("seconds")
-          .setDescription("Seconds per question")
-          .setDescriptionLocalizations({ nl: "Seconden per vraag" })
+          .setDescription("Seconds to answer, after the question is read aloud (default 30)")
+          .setDescriptionLocalizations({ nl: "Seconden om te antwoorden, na het voorlezen (standaard 30)" })
           .addChoices({ name: "10", value: 10 }, { name: "20", value: 20 }, { name: "30", value: 30 }, { name: "60", value: 60 }),
       ),
     cmd("listen", "Listen to an audio lesson or episode together in voice", "Samen een luisterles of aflevering luisteren in voice", SERVER).addStringOption((o) =>

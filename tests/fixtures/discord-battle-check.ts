@@ -43,6 +43,8 @@ out.byInstance = battle.roomForInstance("inst-1")?.code === code;
 const seen: string[] = [];
 const sinkB: string[] = [];
 const stop = battle.observeRoom(code, (m) => seen.push(m.t));
+// Without a reading time, a question lasts exactly its answer time (default 20 s).
+battle.observeRoom(code, (m) => m.t === "question" && m.index === 0 && (out.plainDuration = m.durationMs));
 out.joinB = battle.joinRoom(code, guestB, { send: (d) => sinkB.push(JSON.parse(d).t) }).ok;
 out.joinLinked = battle.joinRoom(code, linked).ok;
 out.players = battle.roomPlayers(code).map((p) => [p.id, p.guest]);
@@ -89,6 +91,25 @@ out.hostNotPlayer = battle.roomPlayers(second.room.code).length;
 battle.endRoom(second.room.code, "bot");
 out.closed = closed;
 out.secondGone = battle.getRoom(second.room.code) === null && battle.roomForInstance("inst-2") === null;
+
+// Read aloud (Discord): each question gets its reading time on top of the answer time.
+const asked: number[] = [];
+const third = await battle.createRoom({
+  host: guestA,
+  hostPlays: true,
+  lessonIds: ["l"],
+  count: 3,
+  settings: { questionSeconds: 10 },
+  readingMs: (index: number) => (asked.push(index), 4_000),
+});
+if (!third.ok) throw new Error(third.error);
+const questionMsgs: Record<string, unknown>[] = [];
+battle.observeRoom(third.room.code, (m) => m.t === "question" && questionMsgs.push(m));
+battle.startRoom(third.room.code);
+await until(() => questionMsgs.length > 0);
+out.readingDuration = questionMsgs[0]!.durationMs;
+out.readingAsked = asked;
+battle.endRoom(third.room.code, "bot");
 
 console.log(JSON.stringify(out));
 process.exit(0);

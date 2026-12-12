@@ -28,7 +28,7 @@ import {
   type GuildChannels,
   type ListenSourceOption,
 } from "@/lib/discord";
-import { COUNT_MAX, COUNT_MIN, QUESTION_SECONDS } from "@shared/battle";
+import { COUNT_MAX, COUNT_MIN, DISCORD_DEFAULT_SECONDS, QUESTION_SECONDS } from "@shared/battle";
 
 const OFF = "__off";
 const NONE = "__none";
@@ -355,7 +355,7 @@ function BattleForm({ guild, view, channels, disabled }: { guild: AdminDiscordGu
   const [voiceChannelId, setVoice] = useState(NONE);
   const [readerId, setReader] = useState(ALL);
   const [count, setCount] = useState("10");
-  const [seconds, setSeconds] = useState("20");
+  const [seconds, setSeconds] = useState(String(DISCORD_DEFAULT_SECONDS));
   const [busy, setBusy] = useState(false);
   const [started, setStarted] = useState<string | null>(null);
   const n = Number(count);

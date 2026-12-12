@@ -5,7 +5,7 @@
 const { db, schema, runMigrations } = await import("../../server/db");
 runMigrations();
 const battle = await import("../../server/live/battle");
-const { startBattle, onBattleButton } = await import("../../server/discord/handlers/battle");
+const { startBattle, onBattleButton, onBattleCommand, liveBattles } = await import("../../server/discord/handlers/battle");
 const { copy } = await import("../../server/discord/i18n");
 
 db.insert(schema.reader).values({ id: "r", title: "R", fileName: "r.pdf", status: "ready", published: true }).run();
@@ -96,6 +96,25 @@ out.playerRefused = battle.getRoom(code) !== null && byPlayer.notes.length === 1
 const byHost = press(stopId);
 await onBattleButton(byHost.i as never, ctxOf(host, "111") as never, ["stop", code]);
 out.hostStopped = battle.getRoom(code) === null;
+
+// /battle without options: Discord gives more time to answer than the site (questions are read aloud).
+const slash = {
+  options: { getString: () => null, getInteger: () => null },
+  channelId: "c2",
+  member: { voice: { channelId: null } },
+  deferred: false,
+  replied: false,
+  async deferReply() {
+    this.deferred = true;
+  },
+  reply: record,
+  editReply: record,
+  fetchReply: async () => ({ edit: record }),
+};
+await onBattleCommand(slash as never, ctxOf({ id: "discord:333", name: "Other", guest: true }, "333") as never);
+const second = liveBattles().find((b) => b.channelId === "c2")!.code;
+out.defaultSeconds = (battle.getRoom(second)!.snapshot().settings as { questionSeconds: number }).questionSeconds;
+battle.endRoom(second, "bot");
 
 console.log(JSON.stringify(out));
 process.exit(0);

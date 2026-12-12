@@ -86,6 +86,10 @@ interface Room {
   autoAdvanceMs: number | null;
   /** Discord Activity instance this room belongs to. */
   instanceId: string | null;
+  /** Time to read a question aloud (the Discord bot in a call), added to its answer time. */
+  readingMs: ((index: number) => number) | null;
+  /** The reading time of the current question. */
+  extraMs: number;
   state: RoomState;
   index: number;
   startedAt: number;
@@ -150,7 +154,7 @@ function matching(pool: Q[], difficulty: BattleSettings["difficulty"]): Q[] {
   return level === null ? pool : pool.filter((q) => q.difficulty === level);
 }
 
-const questionMs = (r: Room) => r.settings.questionSeconds * 1000;
+const questionMs = (r: Room) => r.settings.questionSeconds * 1000 + r.extraMs;
 
 function ranking(r: Room) {
   return [...r.players.values()]
@@ -211,8 +215,17 @@ function answeredCount(r: Room) {
   return [...r.players.values()].filter((x) => x.answers.has(r.index)).length;
 }
 
+function readingTime(r: Room) {
+  try {
+    return Math.max(0, Math.round(r.readingMs?.(r.index) ?? 0));
+  } catch {
+    return 0;
+  }
+}
+
 function startQuestion(r: Room) {
   r.state = "question";
+  r.extraMs = readingTime(r);
   r.startedAt = Date.now();
   r.lastActivity = Date.now();
   broadcast(r, currentQuestionMsg(r));
@@ -354,6 +367,11 @@ export interface CreateRoomOptions {
   instanceId?: string | null;
   /** The host's own connection, if any. */
   sink?: Sink;
+  /**
+   * Extra time per question while it is read aloud (the Discord bot in a voice call), so the
+   * answer time starts after the reading. Asked when each question starts.
+   */
+  readingMs?: (index: number) => number;
 }
 
 /** Create a lobby for the given lessons (published ones, or any for admins). */
@@ -391,6 +409,8 @@ export async function createRoom(o: CreateRoomOptions): Promise<{ ok: true; room
     origin: o.origin ?? "site",
     autoAdvanceMs: o.autoAdvanceMs ?? null,
     instanceId: o.instanceId ?? null,
+    readingMs: o.readingMs ?? null,
+    extraMs: 0,
     state: "lobby",
     index: -1,
     startedAt: 0,

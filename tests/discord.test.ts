@@ -286,3 +286,27 @@ describe("bot config and the Activity code exchange", () => {
     if (saved !== undefined) process.env.DISCORD_CLIENT_SECRET = saved;
   });
 });
+
+describe("reading questions aloud", async () => {
+  const { readingMs } = await import("../server/discord/voice/reading");
+  const question = "Vraag 3. Welke discipline hoort niet bij bedrijfskunde volgens de reader? A: Psychologie. B: Economie. C: Astronomie. D: Sociologie.";
+
+  test("a measured reading fits inside the extra time", () => {
+    const extra = readingMs(9_000, question);
+    expect(extra).toBeGreaterThan(9_000);
+    expect(extra).toBeLessThan(12_000);
+  });
+
+  test("no extra time when there is nothing to read (speech failed)", () => {
+    expect(readingMs(null, question)).toBe(0);
+  });
+
+  test("while the speech is still being made, the estimate follows the text", () => {
+    const long = readingMs(undefined, question);
+    const short = readingMs(undefined, "Vraag 1. Klopt dit? Waar, niet waar?");
+    expect(short).toBeGreaterThan(0);
+    expect(long).toBeGreaterThan(short);
+    // About 20 words read at a calm pace: well over 6 seconds.
+    expect(long).toBeGreaterThan(6_000);
+  });
+});

@@ -4,6 +4,8 @@ export const QUESTION_SECONDS = [10, 20, 30, 60] as const;
 export const POINTS_MODES = ["normal", "lastDouble", "allDouble"] as const;
 export const DIFFICULTIES = ["easy", "mixed", "hard"] as const;
 export const COUNT_MIN = 5;
+/** Discord battles: seconds to answer after the bot read the question aloud (more than the site's 20). */
+export const DISCORD_DEFAULT_SECONDS = 30;
 export const COUNT_MAX = 20;
 
 export interface BattleSettings {

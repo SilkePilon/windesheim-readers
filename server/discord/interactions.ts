@@ -8,7 +8,7 @@ import { lessonsInScope, readersInScope } from "./guilds";
 import { copy, locOf } from "./i18n";
 import { identify } from "./identity";
 import { logEvent, recordError } from "./events";
-import { COLOR, card, clip, parseCid, text, v2 } from "./ui";
+import { clip, note, parseCid } from "./ui";
 import { onQuizButton, onQuizModal, startQuiz } from "./handlers/quiz";
 import { onCardsButton, startCards } from "./handlers/flashcards";
 import { onMistakeCards, onReviewButton } from "./handlers/review";
@@ -96,6 +96,8 @@ async function buttonPress(i: ButtonInteraction, ctx: Ctx) {
       return onListenButton(i, ctx, args);
     case "daily":
       return onDailyButton(i, ctx, args);
+    case "lb":
+      return onLeaderboard(i, ctx);
     case "link":
       return args[0] === "unlink" ? onUnlink(i, ctx) : onLink(i, ctx);
   }
@@ -125,7 +127,7 @@ export async function handleInteraction(i: Interaction) {
     if (!env.rateLimitDisabled) {
       const hit = limiter.hit(i.user.id);
       if (!hit.ok) {
-        return await i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.rateLimited(Math.ceil(hit.retryAfterMs / 1000))))], { ephemeral: true }));
+        return await i.reply(note("timer", ctx.c.common.rateLimited(Math.ceil(hit.retryAfterMs / 1000)), { ephemeral: true }));
       }
     }
     if (i.isChatInputCommand()) return await command(i, ctx);
@@ -136,7 +138,7 @@ export async function handleInteraction(i: Interaction) {
     const name = i.isChatInputCommand() ? `/${i.commandName}` : "customId" in i ? String((i as { customId: string }).customId).split(":").slice(0, 3).join(":") : i.type;
     recordError(`interaction ${name}`, err);
     if (!i.isRepliable()) return;
-    const body = v2([card(COLOR.pink).addTextDisplayComponents(text(copy(locOf(i.locale)).common.error))], { ephemeral: true });
+    const body = note("wrong", copy(locOf(i.locale)).common.error, { ephemeral: true });
     try {
       if (i.deferred || i.replied) await i.followUp(body);
       else await i.reply(body);

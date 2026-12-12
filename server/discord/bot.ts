@@ -13,7 +13,8 @@ import {
   Routes,
   type RESTGetAPIApplicationCommandsResult,
 } from "discord.js";
-import { clientIdFromToken, getCommandsHash, getDiscordConfig, setCommandsHash } from "./config";
+import { clientIdFromToken, getCommandsHash, getDiscordConfig, getSync, setCommandsHash, setSync } from "./config";
+import { bannerScene } from "./scenes";
 import { setClient } from "./client";
 import { commandDefinitions } from "./commands";
 import { handleInteraction } from "./interactions";
@@ -123,6 +124,22 @@ const isFatalLoginError = (err: unknown) => {
   return e?.code === "TokenInvalid" || e?.code === 4004 || e?.code === 4014 || /invalid token|disallowed intent|Used disallowed intents/i.test(String(e?.message));
 };
 
+/**
+ * The bot's profile banner (and the /help picture) from one design. Discord rate-limits banner
+ * changes hard, so it is only uploaded when the rendered picture changed; failures are recorded.
+ */
+export async function syncBanner(c: Client): Promise<void> {
+  try {
+    const scene = await bannerScene({ width: 1360, height: 480 }, "nl");
+    const hash = createHash("sha256").update(scene.png).digest("hex");
+    if (getSync<string>("banner") === hash) return;
+    await c.user!.setBanner(scene.png);
+    setSync("banner", hash);
+  } catch (err) {
+    recordError("bot banner", err);
+  }
+}
+
 export async function startBot(): Promise<Status> {
   if (client) return status;
   const cfg = getDiscordConfig();
@@ -165,6 +182,7 @@ export async function startBot(): Promise<Status> {
       recordError("command sync", err);
     }
     void syncEmojis(ready);
+    void syncBanner(ready);
     // Linked Roles: metadata, verification URL and the redirects the owner added.
     void syncRoles(ready.application.id).catch((err) => recordError("linked roles", err));
     startDailyScheduler();

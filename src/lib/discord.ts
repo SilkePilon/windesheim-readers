@@ -1,6 +1,7 @@
 // Client types and helpers for the Discord bot: the admin control panel (/api/admin/discord),
-// account linking (/api/discord/link) and the profile card (/api/me/discord).
-// Shapes mirror server/discord/routes.ts.
+// account linking (/api/discord/link, one click via /api/discord/oauth), Linked Roles and the
+// profile card (/api/me/discord). Shapes mirror server/discord/routes.ts.
+import { api } from "./api";
 
 export type BotState = "off" | "starting" | "online" | "reconnecting" | "error";
 /** Codes `status.error` can carry (server/discord/bot.ts). */
@@ -60,6 +61,19 @@ export interface DiscordEvent {
   createdAt: number;
 }
 
+/** Linked Roles at Discord (server/discord/roles/index.ts). */
+export interface RolesStatus {
+  /** The five metadata records are registered (the bot does this when it starts). */
+  metadata: boolean;
+  verificationUrl: string | null;
+  expectedVerificationUrl: string;
+  /** To add once in the Developer Portal → OAuth2 → Redirects. */
+  redirectUri: string;
+  redirectRegistered: boolean;
+  /** Students with roles on. */
+  connected: number;
+}
+
 export interface AdminDiscordView {
   config: { enabled: boolean; clientId: string; hasToken: boolean; hasClientSecret: boolean; tokenFromEnv: boolean };
   status: {
@@ -82,6 +96,8 @@ export interface AdminDiscordView {
   stats: { perGuild: { guildId: string | null; kind: string; n: number }[]; perDay: { day: string; n: number }[] };
   events: DiscordEvent[];
   errors: { at: number; where: string; message: string }[];
+  roles: RolesStatus;
+  oauthReady: boolean;
 }
 
 export interface GuildChannels {
@@ -98,6 +114,10 @@ export interface MeDiscord {
   linked: { discordName: string; linkedAt: number } | null;
   botOnline: boolean;
   invite: string | null;
+  /** Linked Roles on for the linked account. */
+  roles: boolean;
+  /** One-click linking (OAuth) is set up. */
+  oauthReady: boolean;
 }
 
 export const discordKeys = {
@@ -107,6 +127,34 @@ export const discordKeys = {
   me: ["me", "discord"] as const,
   link: (code: string) => ["discord", "link", code] as const,
 };
+
+/**
+ * The profile card and the Linked Roles page. Always served (also before the bot is set up: then
+ * nothing is linked, the bot is offline and there is no invite).
+ */
+export const meDiscordQuery = {
+  queryKey: discordKeys.me,
+  queryFn: () => api.get<MeDiscord>("/me/discord"),
+  retry: false,
+  staleTime: 60_000,
+};
+
+/**
+ * A page load, not a fetch: the server sends the browser on to Discord's consent screen.
+ * `from: "discord"` marks a flow Discord started (its Linked Roles page): the result page then
+ * says to go back to Discord.
+ */
+export const oauthStartUrl = (intent: "roles" | "link", from?: "discord") => `/api/discord/oauth/start?intent=${intent}${from ? `&from=${from}` : ""}`;
+
+/**
+ * Where the OAuth callback (or /start, when one-click linking isn't set up) lands:
+ * /discord/connected?status=…&intent=…&name=…. Any other status reads as an error.
+ */
+export type ConnectStatus = "ok" | "taken" | "cancelled" | "expired" | "error" | "unavailable";
+const CONNECT_STATUSES: readonly string[] = ["ok", "taken", "cancelled", "expired", "error", "unavailable"];
+export const connectStatus = (s: string | null): ConnectStatus => (s && CONNECT_STATUSES.includes(s) ? (s as ConnectStatus) : "error");
+/** The linked Discord account's name from the URL: plain text, at most 40 characters. */
+export const connectedName = (s: string | null) => (s ? Array.from(s).slice(0, 40).join("").trim() : "");
 
 /** Link codes: 8 characters, shown as ABCD-EFGH. Accepts lowercase, dashes and spaces. */
 export const normalizeLinkCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");

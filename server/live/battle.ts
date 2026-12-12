@@ -86,6 +86,10 @@ interface Room {
   autoAdvanceMs: number | null;
   /** Discord Activity instance this room belongs to. */
   instanceId: string | null;
+  /** Time to read a question aloud (the Discord bot in a call), added to its answer time. */
+  readingMs: ((index: number) => number) | null;
+  /** The reading time of the current question. */
+  extraMs: number;
   state: RoomState;
   index: number;
   startedAt: number;
@@ -150,7 +154,7 @@ function matching(pool: Q[], difficulty: BattleSettings["difficulty"]): Q[] {
   return level === null ? pool : pool.filter((q) => q.difficulty === level);
 }
 
-const questionMs = (r: Room) => r.settings.questionSeconds * 1000;
+const questionMs = (r: Room) => r.settings.questionSeconds * 1000 + r.extraMs;
 
 function ranking(r: Room) {
   return [...r.players.values()]
@@ -211,8 +215,18 @@ function answeredCount(r: Room) {
   return [...r.players.values()].filter((x) => x.answers.has(r.index)).length;
 }
 
+function readingTime(r: Room) {
+  try {
+    return Math.max(0, Math.round(r.readingMs?.(r.index) ?? 0));
+  } catch (err) {
+    console.error("[battle] reading time failed", err);
+    return 0;
+  }
+}
+
 function startQuestion(r: Room) {
   r.state = "question";
+  r.extraMs = readingTime(r);
   r.startedAt = Date.now();
   r.lastActivity = Date.now();
   broadcast(r, currentQuestionMsg(r));
@@ -354,6 +368,11 @@ export interface CreateRoomOptions {
   instanceId?: string | null;
   /** The host's own connection, if any. */
   sink?: Sink;
+  /**
+   * Extra time per question while it is read aloud (the Discord bot in a voice call), so the
+   * answer time starts after the reading. Asked when each question starts.
+   */
+  readingMs?: (index: number) => number;
 }
 
 /** Create a lobby for the given lessons (published ones, or any for admins). */
@@ -391,6 +410,8 @@ export async function createRoom(o: CreateRoomOptions): Promise<{ ok: true; room
     origin: o.origin ?? "site",
     autoAdvanceMs: o.autoAdvanceMs ?? null,
     instanceId: o.instanceId ?? null,
+    readingMs: o.readingMs ?? null,
+    extraMs: 0,
     state: "lobby",
     index: -1,
     startedAt: 0,
@@ -450,11 +471,13 @@ export function submitAnswer(code: string, playerId: string, index: number, answ
   if (!answerFor(q.data.type).safeParse(answer).success) return { ok: false, error: "BAD_MESSAGE" };
   const correct = checkAnswer(q.data, answer);
   const elapsed = Date.now() - r.startedAt;
-  const totalMs = questionMs(r);
-  if (elapsed > totalMs + 500) return { ok: false, error: "TOO_LATE" };
+  if (elapsed > questionMs(r) + 500) return { ok: false, error: "TOO_LATE" };
   r.lastActivity = Date.now();
   p.streak = correct ? p.streak + 1 : 0;
-  const scoring = { correct, msLeft: totalMs - elapsed, totalMs, streak: p.streak, isLast: r.index + 1 >= r.questions.length };
+  // The speed bonus runs over the answer time only, from the end of the reading aloud: an answer
+  // during the reading gets all of it. Without a reading (the site) this is the time from the start.
+  const answerMs = r.settings.questionSeconds * 1000;
+  const scoring = { correct, msLeft: answerMs - Math.max(0, elapsed - r.extraMs), totalMs: answerMs, streak: p.streak, isLast: r.index + 1 >= r.questions.length };
   const points = scoreAnswer({ ...scoring, settings: r.settings });
   p.score += points;
   p.baseScore += scoreAnswer({ ...scoring, settings: DEFAULT_BATTLE_SETTINGS });

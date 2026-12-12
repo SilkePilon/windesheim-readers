@@ -16,41 +16,31 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { DiscordIcon } from "@/components/discord-icon";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import { errorText } from "@/lib/error-text";
-import { discordKeys, type MeDiscord } from "@/lib/discord";
+import { discordKeys, meDiscordQuery, oauthStartUrl, type MeDiscord } from "@/lib/discord";
 
 /**
  * Profile card for the Discord bot: the linked account with an unlink button, or how to link.
- * Hidden when the site has no Discord bot (404) or the bot isn't set up and nothing is linked.
+ * With one-click linking set up (OAuth) it also offers "Koppel met Discord", and "Rollen
+ * aanzetten" for a linked account without Linked Roles. Hidden until it has loaded, and when the
+ * bot isn't set up and nothing is linked.
  */
 export function DiscordCard() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { data } = useQuery({
-    queryKey: discordKeys.me,
-    queryFn: async () => {
-      try {
-        return await api.get<MeDiscord>("/me/discord");
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 404) return null;
-        throw e;
-      }
-    },
-    retry: false,
-    staleTime: 60_000,
-  });
+  const { data } = useQuery(meDiscordQuery);
   if (!data) return null;
-  if (!data.linked && !data.invite && !data.botOnline) return null;
+  if (!data.linked && !data.invite && !data.botOnline && !data.oauthReady) return null;
 
   const unlink = async () => {
     setBusy(true);
     try {
       await api.del("/me/discord");
-      qc.setQueryData<MeDiscord | null>(discordKeys.me, (d) => (d ? { ...d, linked: null } : d));
+      qc.setQueryData<MeDiscord>(discordKeys.me, (d) => (d ? { ...d, linked: null, roles: false } : d));
       setConfirm(false);
       notify.success(t("profile.discord.unlinked"));
     } catch (e) {
@@ -77,19 +67,36 @@ export function DiscordCard() {
                 {t("profile.discord.linkedSince", { date: new Date(data.linked.linkedAt).toLocaleDateString(i18n.language, { day: "numeric", month: "long", year: "numeric" }) })}
               </p>
             </div>
-            <Button variant="destructive" className="ml-auto" onClick={() => setConfirm(true)}>
-              {t("profile.discord.unlink")}
-            </Button>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {data.oauthReady && !data.roles && (
+                <Button asChild variant="chunky">
+                  {/* A page load: the server sends the browser on to Discord. */}
+                  <a href={oauthStartUrl("roles")}>{t("profile.discord.enableRoles")}</a>
+                </Button>
+              )}
+              <Button variant="destructive" onClick={() => setConfirm(true)}>
+                {t("profile.discord.unlink")}
+              </Button>
+            </div>
           </>
         ) : (
           <>
             <p className="min-w-0 flex-1 basis-48 text-sm font-semibold text-muted-foreground">{t("profile.discord.notLinked")}</p>
-            {data.invite && (
-              <Button asChild variant="flat" className="ml-auto">
-                <a href={data.invite} target="_blank" rel="noreferrer">
-                  {t("profile.discord.addBot")} <ExternalLink />
-                </a>
-              </Button>
+            {(data.oauthReady || data.invite) && (
+              <div className="ml-auto flex flex-wrap gap-2">
+                {data.oauthReady && (
+                  <Button asChild variant="chunky">
+                    <a href={oauthStartUrl("link")}>{t("profile.discord.oauth")}</a>
+                  </Button>
+                )}
+                {data.invite && (
+                  <Button asChild variant="flat">
+                    <a href={data.invite} target="_blank" rel="noreferrer">
+                      {t("profile.discord.addBot")} <ExternalLink />
+                    </a>
+                  </Button>
+                )}
+              </div>
             )}
           </>
         )}

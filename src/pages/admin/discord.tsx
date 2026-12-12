@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Activity, Check, ChevronDown, Copy, ExternalLink, Headphones, ListChecks, Play, Plus, RotateCw, Square, Swords, Trash2, TriangleAlert } from "lucide-react";
+import { Activity, Check, ChevronDown, Copy, ExternalLink, Headphones, ListChecks, Play, Plus, RotateCw, Square, Swords, Trash2, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -65,6 +65,7 @@ export default function AdminDiscordPage() {
         <div className="grid gap-4">
           <StatsCard view={data} />
           <SetupCard view={data} />
+          <RolesCard view={data} />
         </div>
       </div>
       <div className="mt-4 grid gap-4">
@@ -484,6 +485,80 @@ function CopyButton({ value }: { value: string }) {
     <Button variant="ghost" size="icon-xs" onClick={copy} title={label} aria-label={label}>
       {copied ? <Check className="text-success-shade dark:text-success" /> : <Copy />}
     </Button>
+  );
+}
+
+// ---------- Linked Roles ----------
+
+const ROLE_STEPS = ["step1", "step2", "step3", "step4"] as const;
+
+/** Linked Roles: what the bot set up itself, the one redirect URL the owner adds by hand, and how server admins use it. */
+function RolesCard({ view }: { view: AdminDiscordView }) {
+  const { t } = useTranslation();
+  const { roles } = view;
+  const checks = [
+    { key: "metadata", ok: roles.metadata },
+    { key: "verification", ok: roles.verificationUrl === roles.expectedVerificationUrl },
+  ];
+  return (
+    <Card variant="flat">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          {t("admin.discordBot.roles.title")}
+          <Pill tone={view.oauthReady ? "success" : "warning"}>{t(view.oauthReady ? "admin.discordBot.roles.ready" : "admin.discordBot.roles.notReady")}</Pill>
+        </CardTitle>
+        <CardDescription>{t("admin.discordBot.roles.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div>
+          <ul className="grid gap-1.5">
+            {checks.map((c) => (
+              <li key={c.key} className="flex items-center gap-2 text-sm font-semibold">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "grid size-5 shrink-0 place-items-center rounded-full",
+                    c.ok ? "bg-success text-success-foreground" : "bg-danger/15 text-danger-shade dark:text-danger",
+                  )}
+                >
+                  {c.ok ? <Check className="size-3" strokeWidth={3} /> : <X className="size-3" strokeWidth={3} />}
+                </span>
+                {t(`admin.discordBot.roles.${c.key}`)}
+                <span className="sr-only">: {t(c.ok ? "admin.discordBot.roles.yes" : "admin.discordBot.roles.no")}</span>
+              </li>
+            ))}
+          </ul>
+          {checks.some((c) => !c.ok) && <p className="mt-1.5 text-xs text-muted-foreground">{t("admin.discordBot.roles.auto")}</p>}
+        </div>
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-muted-foreground">{t("admin.discordBot.roles.redirect")}</p>
+            <Pill tone={roles.redirectRegistered ? "success" : "warning"}>
+              {t(roles.redirectRegistered ? "admin.discordBot.roles.redirectOk" : "admin.discordBot.roles.redirectMissing")}
+            </Pill>
+          </div>
+          <div className="mt-1.5 flex items-center gap-1 rounded-lg bg-muted/50 py-1 pr-1 pl-2.5 ring-1 ring-border">
+            <code className="min-w-0 flex-1 font-mono text-xs break-all">{roles.redirectUri}</code>
+            <CopyButton value={roles.redirectUri} />
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">{t("admin.discordBot.roles.redirectHint")}</p>
+          {!view.config.hasClientSecret && (
+            <p className="mt-1 text-xs font-semibold text-warning-shade dark:text-warning">{t("admin.discordBot.roles.secretMissing")}</p>
+          )}
+        </div>
+        <p className="text-sm font-semibold">{t("admin.discordBot.roles.connected", { count: roles.connected })}</p>
+        <div>
+          <p className="mb-2 text-xs font-bold text-muted-foreground">{t("admin.discordBot.roles.howTo")}</p>
+          <ol className="grid gap-3 text-sm">
+            {ROLE_STEPS.map((s, i) => (
+              <Step key={s} n={i + 1} done={false}>
+                {t(`admin.discordBot.roles.${s}`)}
+              </Step>
+            ))}
+          </ol>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

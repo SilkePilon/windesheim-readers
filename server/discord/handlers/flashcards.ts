@@ -11,9 +11,12 @@ import { award } from "../../routes/learn";
 import { XP } from "../../../shared/game";
 import { SessionStore, type Ctx } from "../context";
 import { lessonsInScope, scopedLesson } from "../guilds";
-import type { Copy, Loc } from "../i18n";
+import type { Loc } from "../i18n";
 import { logEvent } from "../events";
-import { ButtonStyle, COLOR, bar, button, card, cid, linkButton, md, row, sep, siteUrl, text, v2, v2edit } from "../ui";
+import { emo } from "../emoji";
+import { cardScene, cardsDoneScene } from "../scenes";
+import { ButtonStyle, button, cid, cmd, line, linkButton, note, row, siteUrl, type SceneMessage } from "../ui";
+import { deliver } from "./deliver";
 
 const SESSION_SIZE = 10;
 
@@ -99,71 +102,64 @@ function intervals(userId: string, cardId: string) {
   return previewIntervals(r ? toCard(r) : createEmptyCard(now), now);
 }
 
-function view(sid: string, s: CardSession, ctx: Ctx) {
+async function view(sid: string, s: CardSession, ctx: Ctx): Promise<SceneMessage> {
   const { c, loc } = ctx;
   const item = s.cards[s.index]!;
-  const head = `-# ${c.cards.title} · ${md(item.lessonCode)} · ${c.cards.progress(s.index + 1, s.cards.length)}${item.isNew ? ` · ✨ ${c.cards.isNew}` : ""}`;
-  const box = card(s.flipped ? COLOR.blue : COLOR.primary)
-    .addTextDisplayComponents(text(head))
-    .addTextDisplayComponents(text(`## ${md(item.front)}`));
+  const chips = [item.lessonCode, c.cards.chip(s.index + 1, s.cards.length)];
   if (!s.flipped) {
-    box.addTextDisplayComponents(text(`-# ${bar(s.index, s.cards.length, 12)}`));
-    box.addActionRowComponents(row(button(cid("cards", "flip", sid), c.cards.show, ButtonStyle.Primary, { emoji: "🔄" })));
-    return [box];
+    const scene = await cardScene({ side: "front", chips, front: item.front, isNew: item.isNew }, loc);
+    return { scene, rows: [row(button(cid("cards", "flip", sid), c.cards.show, ButtonStyle.Primary, { emoji: emo.btn("flip") }))] };
   }
-  box.addSeparatorComponents(sep()).addTextDisplayComponents(text(md(item.back)));
+  const scene = await cardScene({ side: "back", chips, front: item.front, back: item.back, isNew: item.isNew }, loc);
   if (ctx.me.userId) {
     const iv = intervals(ctx.me.userId, item.id);
-    box.addActionRowComponents(
-      row(
-        button(cid("cards", "rate", sid, 1), `${c.cards.again} · ${shortInterval(iv.again, loc)}`, ButtonStyle.Danger),
-        button(cid("cards", "rate", sid, 2), `${c.cards.hard} · ${shortInterval(iv.hard, loc)}`, ButtonStyle.Secondary),
-        button(cid("cards", "rate", sid, 3), `${c.cards.good} · ${shortInterval(iv.good, loc)}`, ButtonStyle.Success),
-        button(cid("cards", "rate", sid, 4), `${c.cards.easy} · ${shortInterval(iv.easy, loc)}`, ButtonStyle.Primary),
-      ),
-    );
-  } else {
-    box.addActionRowComponents(
-      row(button(cid("cards", "rate", sid, 1), c.cards.notYet, ButtonStyle.Secondary, { emoji: "🔁" }), button(cid("cards", "rate", sid, 3), c.cards.know, ButtonStyle.Success, { emoji: "✅" })),
-    );
+    return {
+      scene,
+      rows: [
+        row(
+          button(cid("cards", "rate", sid, 1), `${c.cards.again} · ${shortInterval(iv.again, loc)}`, ButtonStyle.Danger),
+          button(cid("cards", "rate", sid, 2), `${c.cards.hard} · ${shortInterval(iv.hard, loc)}`, ButtonStyle.Secondary),
+          button(cid("cards", "rate", sid, 3), `${c.cards.good} · ${shortInterval(iv.good, loc)}`, ButtonStyle.Success),
+          button(cid("cards", "rate", sid, 4), `${c.cards.easy} · ${shortInterval(iv.easy, loc)}`, ButtonStyle.Primary),
+        ),
+      ],
+    };
   }
-  return [box];
+  return { scene, rows: [row(button(cid("cards", "rate", sid, 1), c.cards.notYet, ButtonStyle.Secondary), button(cid("cards", "rate", sid, 3), c.cards.know, ButtonStyle.Success))] };
 }
 
-function doneView(s: CardSession, ctx: Ctx) {
-  const { c } = ctx;
-  const box = card(COLOR.gold)
-    .addTextDisplayComponents(text(`## 🎉 ${c.cards.done}`))
-    .addTextDisplayComponents(text(c.cards.reviewed(s.reviewed) + (s.xp > 0 ? `\n**${c.common.xp(s.xp)}**` : "")));
-  if (!ctx.me.userId) box.addSeparatorComponents(sep()).addTextDisplayComponents(text(`-# ${c.common.linkHint}`));
-  box.addActionRowComponents(row(button(cid("cards", "start", s.lessonId ?? "-"), c.cards.more, ButtonStyle.Primary, { emoji: "🔁" }), linkButton(siteUrl("/review"), c.common.openSite)));
-  return [box];
+async function doneView(s: CardSession, ctx: Ctx): Promise<SceneMessage> {
+  const { c, loc } = ctx;
+  const scene = await cardsDoneScene({ title: c.cards.done, reviewed: s.reviewed, xp: ctx.me.userId ? s.xp : null }, loc);
+  return {
+    scene,
+    blocks: ctx.me.userId ? [] : [line(c.common.linkHint(cmd("link")))],
+    rows: [row(button(cid("cards", "start", s.lessonId ?? "-"), c.cards.more, ButtonStyle.Primary), linkButton(siteUrl("/review"), c.common.openSite))],
+  };
 }
-
-const emptyBox = (c: Copy, msg: string) => [card(COLOR.muted).addTextDisplayComponents(text(msg))];
 
 export async function startCards(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx, lessonId: string | null) {
   const { c } = ctx;
-  if (lessonId && !scopedLesson(ctx.guildId, lessonId)) return i.reply(v2(emptyBox(c, c.common.lessonNotFound), { ephemeral: true }));
+  if (lessonId && !scopedLesson(ctx.guildId, lessonId)) return i.reply(note("wrong", c.common.lessonNotFound, { ephemeral: true }));
   const lessonIds = lessonsInScope(ctx.guildId).map((l) => l.id);
-  if (!lessonIds.length) return i.reply(v2(emptyBox(c, c.common.noContent), { ephemeral: true }));
+  if (!lessonIds.length) return i.reply(note("wrong", c.common.noContent, { ephemeral: true }));
   const cards = ctx.me.userId ? cardsForUser(ctx.me.userId, lessonIds, lessonId) : cardsForGuest(lessonId ? [lessonId] : lessonIds);
-  if (!cards.length) return i.reply(v2(emptyBox(c, lessonId ? c.cards.noneLesson : c.cards.none), { ephemeral: true }));
+  if (!cards.length) return i.reply(note("cards", lessonId ? c.cards.noneLesson : c.cards.none, { ephemeral: true }));
   const s: CardSession = { createdAt: Date.now(), discordId: ctx.me.discordId, lessonId, cards, index: 0, flipped: false, reviewed: 0, xp: 0 };
   const sid = sessions.create(s);
   logEvent("flashcards", { guildId: ctx.guildId, userId: ctx.me.discordId, detail: { lessonId, cards: cards.length, linked: !!ctx.me.userId } });
-  return i.reply(v2(view(sid, s, ctx), { ephemeral: true }));
+  return deliver(i, "reply", () => view(sid, s, ctx));
 }
 
 export async function onCardsButton(i: ButtonInteraction, ctx: Ctx, args: string[]) {
   const [action, a, b] = args;
   if (action === "start") return startCards(i, ctx, a && a !== "-" ? a : null);
   const s = sessions.get(a!);
-  if (!s) return i.reply(v2(emptyBox(ctx.c, ctx.c.common.expired), { ephemeral: true }));
-  if (s.discordId !== ctx.me.discordId) return i.reply(v2(emptyBox(ctx.c, ctx.c.common.notYours), { ephemeral: true }));
+  if (!s) return i.reply(note("timer", ctx.c.common.expired, { ephemeral: true }));
+  if (s.discordId !== ctx.me.discordId) return i.reply(note("wrong", ctx.c.common.notYours, { ephemeral: true }));
   if (action === "flip") {
     s.flipped = true;
-    return i.update(v2edit(view(a!, s, ctx)));
+    return deliver(i, "update", () => view(a!, s, ctx));
   }
   if (action === "rate" && s.flipped) {
     const rating = Number(b) as 1 | 2 | 3 | 4;
@@ -190,7 +186,7 @@ export async function onCardsButton(i: ButtonInteraction, ctx: Ctx, args: string
       const res = await award(uid, XP.card[rating] ?? 1, "card", [{ kind: "card_review" }, { kind: "card_lesson", lessonId: item.lessonId }]);
       s.xp += res.gained;
     }
-    return i.update(v2edit(last ? doneView(s, ctx) : view(a!, s, ctx)));
+    return deliver(i, "update", () => (last ? doneView(s, ctx) : view(a!, s, ctx)));
   }
   return i.deferUpdate();
 }

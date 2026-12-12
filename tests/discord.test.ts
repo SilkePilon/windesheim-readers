@@ -9,7 +9,7 @@ const config = await import("../server/discord/config");
 const { Resampler, synth, RATE } = await import("../server/discord/voice/pcm");
 const guilds = await import("../server/discord/guilds");
 const { commandDefinitions } = await import("../server/discord/commands");
-const { cid, parseCid, bar } = await import("../server/discord/ui");
+const { cid, parseCid } = await import("../server/discord/ui");
 const { COPY, locOf } = await import("../server/discord/i18n");
 
 const user = (id: string, extra: Partial<typeof schema.user.$inferInsert> = {}) =>
@@ -214,7 +214,19 @@ describe("command definitions", () => {
 
   test("the expected commands exist", () => {
     const names = defs.map((d) => d.name).sort();
-    for (const n of ["battle", "flashcards", "help", "kennismeting", "leaderboard", "link", "listen", "play", "profile", "quiz", "unlink"]) expect(names).toContain(n);
+    for (const n of ["battle", "flashcards", "help", "kennismeting", "leaderboard", "link", "listen", "play", "profile", "quiz", "unlink", "daily"]) expect(names).toContain(n);
+  });
+
+  test("/daily has no options (the setup is a form) and needs Manage Server", () => {
+    const daily = defs.find((d) => d.name === "daily")!;
+    expect(daily.options ?? []).toHaveLength(0);
+    expect(BigInt(String(daily.default_member_permissions))).toBe(1n << 5n);
+  });
+
+  test("/battle has no questions or seconds option", () => {
+    // The setup form asks for those; lesson and reader stay as preselects.
+    const battle = defs.find((d) => d.name === "battle")!;
+    expect((battle.options ?? []).map((o) => o.name)).toEqual(["lesson", "reader"]);
   });
 });
 
@@ -223,11 +235,6 @@ describe("ui helpers and copy", () => {
     expect(parseCid(cid("quiz", "ans", "abc", 2))).toEqual(["quiz", "ans", "abc", "2"]);
     expect(parseCid("other:thing")).toBeNull();
     expect(() => cid("x".repeat(120))).toThrow();
-  });
-
-  test("progress bar", () => {
-    expect(bar(5, 10, 10)).toHaveLength(10);
-    expect(bar(0, 0, 4)).toHaveLength(4);
   });
 
   test("Discord locale → language", () => {
@@ -284,5 +291,63 @@ describe("bot config and the Activity code exchange", () => {
     delete process.env.DISCORD_CLIENT_SECRET;
     expect(await exchangeCode("x", ok)).toMatchObject({ ok: false, status: 503, error: "NOT_CONFIGURED" });
     if (saved !== undefined) process.env.DISCORD_CLIENT_SECRET = saved;
+  });
+});
+
+describe("reading questions aloud", async () => {
+  const { readingMs } = await import("../server/discord/voice/reading");
+  const question = "Vraag 3. Welke discipline hoort niet bij bedrijfskunde volgens de reader? A: Psychologie. B: Economie. C: Astronomie. D: Sociologie.";
+
+  test("a measured reading fits inside the extra time", () => {
+    const extra = readingMs(9_000, question);
+    expect(extra).toBeGreaterThan(9_000);
+    expect(extra).toBeLessThan(12_000);
+  });
+
+  test("no extra time when there is nothing to read (speech failed)", () => {
+    expect(readingMs(null, question)).toBe(0);
+  });
+
+  test("while the speech is still being made, the estimate follows the text", () => {
+    const long = readingMs(undefined, question);
+    const short = readingMs(undefined, "Vraag 1. Klopt dit? Waar, niet waar?");
+    expect(short).toBeGreaterThan(0);
+    expect(long).toBeGreaterThan(short);
+    // About 20 words read at a calm pace: well over 6 seconds.
+    expect(long).toBeGreaterThan(6_000);
+  });
+});
+
+describe("redesign contracts", async () => {
+  const { capOptions, shapeOf, shapesFor, SHAPE_ORDER } = await import("../server/discord/shapes");
+
+  test("shapes: multiple choice follows the site's order, true/false is Waar=diamond", () => {
+    expect(shapesFor("mc", 4)).toEqual(["triangle", "diamond", "circle", "square"]);
+    expect(shapesFor("mc", 6)).toEqual(["triangle", "diamond", "circle", "square", "hexagon", "star"]);
+    expect(shapesFor("tf", 2)).toEqual(["diamond", "triangle"]);
+    expect(SHAPE_ORDER).toHaveLength(6);
+  });
+
+  test("shapes: more options than shapes keeps the right answer on screen", () => {
+    const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    // Six or fewer: all of them, as they are.
+    expect(capOptions(["a", "b", "c"], 2)).toEqual({ options: ["a", "b", "c"], index: [0, 1, 2] });
+    // The right answer among the first six: the first six.
+    expect(capOptions(eight, 5)).toEqual({ options: ["a", "b", "c", "d", "e", "f"], index: [0, 1, 2, 3, 4, 5] });
+    // The right answer further down: the first five and the right one, in the last place.
+    expect(capOptions(eight, 7)).toEqual({ options: ["a", "b", "c", "d", "e", "h"], index: [0, 1, 2, 3, 4, 7] });
+    expect(capOptions(eight, 6)).toEqual({ options: ["a", "b", "c", "d", "e", "g"], index: [0, 1, 2, 3, 4, 6] });
+    // An option's shape is that of the place it shows in; one that isn't shown has none.
+    expect(shapeOf(eight, 7, 7)).toBe("star");
+    expect(shapeOf(eight, 7, 1)).toBe("diamond");
+    expect(shapeOf(eight, 7, 5)).toBeNull();
+    expect(shapeOf(["a", "b"], 0, 1)).toBe("diamond");
+  });
+
+  test("config: sync state round-trips and survives a config update", () => {
+    config.setSync("emoji", { a: "1" });
+    config.updateDiscordConfig({ enabled: false });
+    expect(config.getSync<{ a: string }>("emoji")).toEqual({ a: "1" });
+    expect(config.getSync("nothing-here")).toBeUndefined();
   });
 });

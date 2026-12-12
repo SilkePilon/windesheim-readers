@@ -478,6 +478,27 @@ export const discordLink = sqliteTable("discord_link", {
   linkedAt: ts("linked_at").notNull().default(now),
 });
 
+/**
+ * Linked Roles: a student's Discord OAuth tokens (AES-GCM encrypted, server/lib/crypto.ts) and
+ * the role metadata last pushed with them, so an unchanged payload isn't sent again.
+ */
+export const discordOauth = sqliteTable(
+  "discord_oauth",
+  {
+    discordUserId: text("discord_user_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token").notNull(),
+    refreshToken: text("refresh_token").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    scope: text("scope").notNull(),
+    lastPushed: text("last_pushed", { mode: "json" }).$type<{ platform_name: string; platform_username?: string; metadata: Record<string, string> }>(),
+    updatedAt: ts("updated_at").notNull().default(now),
+  },
+  (t) => [index("discord_oauth_user_idx").on(t.userId)],
+);
+
 /** One-time codes from /link, confirmed on the site by the logged-in student. */
 export const discordLinkCode = sqliteTable("discord_link_code", {
   code: text("code").primaryKey(),
@@ -534,6 +555,8 @@ export const discordDailyAnswer = sqliteTable(
     day: text("day").notNull(),
     discordUserId: text("discord_user_id").notNull(),
     correct: integer("correct", { mode: "boolean" }).notNull(),
+    /** Index of the option picked, as shown (true/false: 0 = Waar, 1 = Niet waar); null for answers from before this was stored. */
+    choice: integer("choice"),
     at: ts("at").notNull().default(now),
   },
   (t) => [primaryKey({ columns: [t.guildId, t.day, t.discordUserId] })],

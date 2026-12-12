@@ -1,6 +1,6 @@
 // Routes every interaction to its feature. Errors are contained (logged for the admin page)
 // and answered with a friendly message; nothing a handler throws reaches the website process.
-import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, ModalSubmitInteraction } from "discord.js";
+import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 import { RateLimiter } from "../lib/rate-limit";
 import { env } from "../env";
 import { ctxOf, type Ctx } from "./context";
@@ -8,12 +8,13 @@ import { lessonsInScope, readersInScope } from "./guilds";
 import { copy, locOf } from "./i18n";
 import { identify } from "./identity";
 import { logEvent, recordError } from "./events";
-import { COLOR, card, clip, parseCid, text, v2 } from "./ui";
+import { clip, note, parseCid } from "./ui";
 import { onQuizButton, onQuizModal, startQuiz } from "./handlers/quiz";
 import { onCardsButton, startCards } from "./handlers/flashcards";
-import { onBattleButton, onBattleCommand } from "./handlers/battle";
-import { listenFromButton, listenOptions, onListenButton, onListenCommand } from "./handlers/listen";
-import { onDailyButton, onDailyCommand } from "./handlers/daily";
+import { onMistakeCards, onReviewButton } from "./handlers/review";
+import { onBattleButton, onBattleCommand, onBattleModal } from "./handlers/battle";
+import { listenFromButton, listenOptions, onListenButton, onListenCommand, onListenJump } from "./handlers/listen";
+import { onDailyButton, onDailyCommand, onDailyModal } from "./handlers/daily";
 import { onHelp, onKm, onLeaderboard, onLesson, onLink, onPlay, onProfile, onUnlink } from "./handlers/misc";
 
 // Per Discord user: commands and button presses (answers included).
@@ -83,6 +84,10 @@ async function buttonPress(i: ButtonInteraction, ctx: Ctx) {
       return onQuizButton(i, ctx, args);
     case "cards":
       return onCardsButton(i, ctx, args);
+    case "review":
+      return onReviewButton(i, ctx, args);
+    case "mcards":
+      return onMistakeCards(i, ctx, args);
     case "battle":
       return onBattleButton(i, ctx, args);
     case "listen":
@@ -91,6 +96,8 @@ async function buttonPress(i: ButtonInteraction, ctx: Ctx) {
       return onListenButton(i, ctx, args);
     case "daily":
       return onDailyButton(i, ctx, args);
+    case "lb":
+      return onLeaderboard(i, ctx);
     case "link":
       return args[0] === "unlink" ? onUnlink(i, ctx) : onLink(i, ctx);
   }
@@ -101,27 +108,37 @@ async function modalSubmit(i: ModalSubmitInteraction, ctx: Ctx) {
   if (!parts) return;
   const [feature, ...args] = parts;
   if (feature === "quiz") return onQuizModal(i, ctx, args);
+  if (feature === "battle") return onBattleModal(i, ctx, args);
+  if (feature === "daily") return onDailyModal(i, ctx, args);
+}
+
+async function selectMenu(i: StringSelectMenuInteraction, ctx: Ctx) {
+  const parts = parseCid(i.customId);
+  if (!parts) return;
+  const [feature, ...args] = parts;
+  if (feature === "listen" && args[0] === "jump") return onListenJump(i, ctx, args);
 }
 
 export async function handleInteraction(i: Interaction) {
   try {
     if (i.isAutocomplete()) return await autocomplete(i);
-    if (!i.isChatInputCommand() && !i.isButton() && !i.isModalSubmit()) return;
+    if (!i.isChatInputCommand() && !i.isButton() && !i.isModalSubmit() && !i.isStringSelectMenu()) return;
     const ctx = ctxOf(i);
     if (!env.rateLimitDisabled) {
       const hit = limiter.hit(i.user.id);
       if (!hit.ok) {
-        return await i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.rateLimited(Math.ceil(hit.retryAfterMs / 1000))))], { ephemeral: true }));
+        return await i.reply(note("timer", ctx.c.common.rateLimited(Math.ceil(hit.retryAfterMs / 1000)), { ephemeral: true }));
       }
     }
     if (i.isChatInputCommand()) return await command(i, ctx);
     if (i.isButton()) return await buttonPress(i, ctx);
     if (i.isModalSubmit()) return await modalSubmit(i, ctx);
+    if (i.isStringSelectMenu()) return await selectMenu(i, ctx);
   } catch (err) {
     const name = i.isChatInputCommand() ? `/${i.commandName}` : "customId" in i ? String((i as { customId: string }).customId).split(":").slice(0, 3).join(":") : i.type;
     recordError(`interaction ${name}`, err);
     if (!i.isRepliable()) return;
-    const body = v2([card(COLOR.pink).addTextDisplayComponents(text(copy(locOf(i.locale)).common.error))], { ephemeral: true });
+    const body = note("wrong", copy(locOf(i.locale)).common.error, { ephemeral: true });
     try {
       if (i.deferred || i.replied) await i.followUp(body);
       else await i.reply(body);

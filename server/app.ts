@@ -18,7 +18,7 @@ import { episodes } from "./routes/episodes";
 import { adminFeedback, feedback } from "./routes/feedback";
 import { userFromHeaders } from "./middleware";
 import { battleConnection } from "./live/battle";
-import { activityApi, adminDiscord, discordUser, meDiscord } from "./discord/routes";
+import { activityApi, adminDiscord, discordOAuth, discordUser, meDiscord } from "./discord/routes";
 import { activityConnection } from "./discord/activity";
 import { limits } from "./limits";
 import { magicLinkGate } from "./lib/email-gate";
@@ -152,6 +152,8 @@ app.get(
   }),
 );
 app.route("/api/discord/activity", activityApi);
+// Before discordUser (requireUser on all of /api/discord): the OAuth callback answers without a session too.
+app.route("/api/discord/oauth", discordOAuth);
 app.route("/api/discord", discordUser);
 app.route("/api/me/discord", meDiscord);
 app.route("/api/admin/discord", adminDiscord);

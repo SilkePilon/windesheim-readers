@@ -13,17 +13,21 @@ import {
   Routes,
   type RESTGetAPIApplicationCommandsResult,
 } from "discord.js";
-import { clientIdFromToken, getCommandsHash, getDiscordConfig, setCommandsHash } from "./config";
+import { clientIdFromToken, getCommandsHash, getDiscordConfig, getSync, setCommandsHash, setSync } from "./config";
+import { bannerScene } from "./scenes";
 import { setClient } from "./client";
 import { commandDefinitions } from "./commands";
 import { handleInteraction } from "./interactions";
 import { listGuilds, markGuildInactive, upsertGuild } from "./guilds";
+import { syncEmojis } from "./emoji/sync";
 import { logEvent, pruneEvents, recordError } from "./events";
+import { setCommandIds } from "./ui";
 import { startDailyScheduler, stopDailyScheduler } from "./handlers/daily";
 import { stopAllBattles } from "./handlers/battle";
 import { stopAllListens } from "./handlers/listen";
 import { destroyAllVoices } from "./voice/guild-voice";
 import { sweepSpeechCache } from "./voice/tts";
+import { startRoles, syncRoles } from "./roles";
 
 export type BotState = "off" | "starting" | "online" | "reconnecting" | "error";
 
@@ -77,14 +81,19 @@ async function syncCommands(c: Client) {
   if (!appId) return;
   const defs = commandDefinitions();
   const hash = createHash("sha1").update(JSON.stringify(defs)).digest("hex");
-  if (getCommandsHash() === hash) return;
+  if (getCommandsHash() === hash) {
+    // Unchanged: still learn the ids so cmd() can write clickable mentions.
+    setCommandIds((await c.rest.get(Routes.applicationCommands(appId))) as RESTGetAPIApplicationCommandsResult);
+    return;
+  }
   const existing = (await c.rest.get(Routes.applicationCommands(appId))) as RESTGetAPIApplicationCommandsResult;
   // Discord refuses a bulk overwrite that drops the Activity's entry point ("Launch").
   const entry = existing.find((x) => x.type === ApplicationCommandType.PrimaryEntryPoint);
   const body = entry
     ? [...defs, { name: entry.name, type: entry.type, description: entry.description, handler: (entry as { handler?: number }).handler ?? 2, integration_types: entry.integration_types, contexts: entry.contexts }]
     : defs;
-  await c.rest.put(Routes.applicationCommands(appId), { body });
+  const registered = (await c.rest.put(Routes.applicationCommands(appId), { body })) as RESTGetAPIApplicationCommandsResult;
+  setCommandIds(registered);
   setCommandsHash(hash);
   console.log(`[discord] registered ${defs.length} commands`);
 }
@@ -114,6 +123,24 @@ const isFatalLoginError = (err: unknown) => {
   const e = err as { code?: string | number; message?: string };
   return e?.code === "TokenInvalid" || e?.code === 4004 || e?.code === 4014 || /invalid token|disallowed intent|Used disallowed intents/i.test(String(e?.message));
 };
+
+/**
+ * The bot's profile banner (and the /help picture) from one design. Discord rate-limits banner
+ * changes hard, so it is only uploaded when the rendered picture or the application changed
+ * (a token moved to another Discord app sets that app's banner too); failures are recorded.
+ */
+export async function syncBanner(c: Client): Promise<void> {
+  try {
+    const scene = await bannerScene({ width: 1360, height: 480 }, "nl");
+    const app = c.application?.id ?? c.user!.id;
+    const hash = createHash("sha256").update(`${app}:`).update(scene.png).digest("hex");
+    if (getSync<string>("banner") === hash) return;
+    await c.user!.setBanner(scene.png);
+    setSync("banner", hash);
+  } catch (err) {
+    recordError("bot banner", err);
+  }
+}
 
 export async function startBot(): Promise<Status> {
   if (client) return status;
@@ -156,6 +183,10 @@ export async function startBot(): Promise<Status> {
     } catch (err) {
       recordError("command sync", err);
     }
+    void syncEmojis(ready);
+    void syncBanner(ready);
+    // Linked Roles: metadata, verification URL and the redirects the owner added.
+    void syncRoles(ready.application.id).catch((err) => recordError("linked roles", err));
     startDailyScheduler();
     console.log(`[discord] online as ${ready.user.tag} in ${ready.guilds.cache.size} servers`);
   });
@@ -250,6 +281,7 @@ export function botStatus() {
 /** Called once when the website starts: brings the bot up when it is enabled. Never throws. */
 export function bootBot() {
   if (process.env.NODE_ENV === "test") return;
+  startRoles();
   void startBot().catch((err) => recordError("boot", err));
 }
 

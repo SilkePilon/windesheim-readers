@@ -2,24 +2,41 @@
 // weekly episode, chapter by chapter, with a control panel message. With checkpoints on, a
 // quick question from the same lessons follows each chapter (read aloud when TTS is
 // available); linked students who answer it right earn XP.
-import { PermissionFlagsBits, type ButtonInteraction, type ChatInputCommandInteraction, type GuildMember, type Message, type VoiceBasedChannel } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  PermissionFlagsBits,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type GuildMember,
+  type Message,
+  type StringSelectMenuInteraction,
+  type VoiceBasedChannel,
+} from "discord.js";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../../db";
+import type { QuestionData } from "../../db/schema";
 import { chapterPath } from "../../ai/audio";
 import { episodeChapterPath } from "../../ai/episodes";
-import { checkAnswer, shuffle } from "../../lib/answers";
+import { shuffle } from "../../lib/answers";
 import { award } from "../../routes/learn";
+import { people } from "../avatars";
 import { getClient } from "../client";
 import type { Ctx } from "../context";
+import { emo } from "../emoji";
 import { guildSettings, lessonsInScope, readersInScope } from "../guilds";
 import { copy, type Copy, type Loc } from "../i18n";
 import { linkedUsers } from "../identity";
 import { logEvent, recordError } from "../events";
+import { listenEndScene, nowPlayingScene, questionScene, revealScene, type Person, type Scene } from "../scenes";
+import { capOptions, shapesFor } from "../shapes";
 import { GuildVoice } from "../voice/guild-voice";
 import { speech, ttsAvailable } from "../voice/tts";
 import { setVoiceStatus } from "../voice-status";
-import { answerText } from "./quiz";
-import { ANSWER_MARK, ButtonStyle, COLOR, LETTERS, bar, button, card, cid, clip, linkButton, md, relTime, row, sep, siteUrl, text, v2, v2edit } from "../ui";
+import { ButtonStyle, button, cid, clip, editKeep, line, linkButton, md, note, quoteBlock, relTime, row, sceneEdit, sceneMessage, siteUrl } from "../ui";
+import { failPrivately } from "./deliver";
 
 const CHECKPOINT_SECONDS = 20;
 const CHECKPOINT_XP = 5;
@@ -34,6 +51,10 @@ export interface ListenChapter {
 export interface ListenSource {
   key: string;
   title: string;
+  /** What the cover tile shows: the lesson code or "Week N". */
+  cover: string;
+  /** The title shown in the picture. */
+  name: string;
   chapters: ListenChapter[];
   lessonIds: string[];
   sitePath: string;
@@ -43,8 +64,14 @@ interface Checkpoint {
   token: string;
   questionId: string;
   message: Message | null;
-  answers: Map<string, unknown>;
+  /** Each player's pick: the place of the option they clicked (see checkpointOptions). */
+  answers: Map<string, number>;
+  /** Display names and the ephemeral "locked in" replies, to show each player's result at the reveal. */
+  names: Map<string, string>;
+  replies: Map<string, ButtonInteraction>;
   done: () => void;
+  /** Time is up: later clicks are refused, so the reveal grades and draws exactly what it counted. */
+  closed: boolean;
 }
 
 interface ListenSession {
@@ -65,6 +92,13 @@ interface ListenSession {
   stopped: boolean;
   finished: boolean;
   checkpoint: Checkpoint | null;
+  /** The panel's current picture, kept for text-only edits. */
+  scene: Scene | null;
+  /** Who was in the call at the last render, and when that was. */
+  listenerSig: string;
+  renderedAt: number;
+  rendering: Promise<void>;
+  renderQueued: boolean;
   aloneSince: number | null;
   watch: ReturnType<typeof setInterval>;
   /** Unsubscribes from the voice's destroy notice. */
@@ -100,6 +134,8 @@ export function resolveSource(guildId: string | null, key: string, c: Copy): Lis
     return {
       key,
       title: c.listen.lesson(lesson.code, lesson.title),
+      cover: lesson.code,
+      name: lesson.title,
       // Lesson chapter titles are internal (never shown to students).
       chapters: audio.chapters.map((ch) => ({ n: ch.n, path: chapterPath(a, ch.n), durationMs: ch.durationMs, title: "" })),
       lessonIds: [a],
@@ -122,6 +158,8 @@ export function resolveSource(guildId: string | null, key: string, c: Copy): Lis
     return {
       key,
       title: ep.title ? `${ep.title} · ${c.listen.episode(reader.title, week)}` : c.listen.episode(reader.title, week),
+      cover: c.common.week(week),
+      name: ep.title || reader.title,
       chapters: ep.chapters.map((ch) => ({ n: ch.n, path: episodeChapterPath(a, week, ch.n), durationMs: ch.durationMs, title: ep.script?.chapters[ch.n - 1]?.title ?? "" })),
       lessonIds,
       sitePath: `/km/luisteren/${a}/${week}`,
@@ -143,7 +181,7 @@ export function listenOptions(guildId: string | null, c: Copy, search = "", limi
       .filter((e) => e.chapters.length);
     for (const e of eps) {
       const r = readers.find((x) => x.id === e.readerId)!;
-      out.push({ name: clip(`🎙️ ${c.listen.episode(r.title, e.week)}${e.title ? ` · ${e.title}` : ""}`, 100), value: `e:${e.readerId}:${e.week}` });
+      out.push({ name: clip(`${c.listen.episode(r.title, e.week)}${e.title ? ` · ${e.title}` : ""}`, 100), value: `e:${e.readerId}:${e.week}` });
     }
   }
   const lessons = lessonsInScope(guildId);
@@ -157,7 +195,7 @@ export function listenOptions(guildId: string | null, c: Copy, search = "", limi
         .filter((a) => a.chapters.length)
         .map((a) => a.lessonId),
     );
-    for (const l of lessons) if (withAudio.has(l.id)) out.push({ name: clip(`🎧 ${l.code} · ${l.title}`, 100), value: `l:${l.id}` });
+    for (const l of lessons) if (withAudio.has(l.id)) out.push({ name: clip(`${l.code} · ${l.title}`, 100), value: `l:${l.id}` });
   }
   const q = search.trim().toLowerCase();
   return (q ? out.filter((o) => o.name.toLowerCase().includes(q)) : out).slice(0, limit);
@@ -165,54 +203,121 @@ export function listenOptions(guildId: string | null, c: Copy, search = "", limi
 
 // ---------- panel ----------
 
-function panel(s: ListenSession) {
-  const c = copy(s.loc);
-  const ch = s.source.chapters;
-  if (s.stopped || s.finished) {
-    return [
-      card(COLOR.muted)
-        .addTextDisplayComponents(text(`## 🎧 ${c.listen.title}\n${c.listen.nowPlaying(md(s.source.title))}`))
-        .addTextDisplayComponents(text(s.finished ? c.listen.finished : c.listen.stopped))
-        .addActionRowComponents(row(linkButton(siteUrl(s.source.sitePath), c.common.openSite))),
-    ];
-  }
-  const list = ch
-    .map((x, i) => `${i < s.index ? "✅" : i === s.index ? (s.pausedAt ? "⏸️" : "▶️") : "▫️"} ${c.listen.chapter(x.n, ch.length, x.title ? md(x.title) : "")}`)
-    .slice(Math.max(0, s.index - 3), s.index + 6)
-    .join("\n");
-  const status = s.checkpoint ? `🧠 ${c.listen.checkpoint}…` : s.pausedAt ? c.listen.paused : c.listen.ends(relTime(s.chapterEndsAt));
-  const box = card(COLOR.blue)
-    .addTextDisplayComponents(text(`## 🎧 ${c.listen.title}\n${c.listen.nowPlaying(md(s.source.title))}`))
-    .addTextDisplayComponents(text(`-# ${bar(s.index + (s.pausedAt ? 0 : 0.5), ch.length, 14)} · ${status}`))
-    .addSeparatorComponents(sep())
-    .addTextDisplayComponents(text(list))
-    .addSeparatorComponents(sep())
-    .addTextDisplayComponents(text(`-# ${c.listen.startedBy(md(s.startedBy))} · <#${s.voiceChannelId}>`))
-    .addActionRowComponents(
-      row(
-        button(cid("listen", "prev", s.guildId), c.listen.prev, ButtonStyle.Secondary, { emoji: "⏮️", disabled: s.index === 0 }),
-        s.pausedAt
-          ? button(cid("listen", "resume", s.guildId), c.listen.resume, ButtonStyle.Success, { emoji: "▶️" })
-          : button(cid("listen", "pause", s.guildId), c.listen.pause, ButtonStyle.Primary, { emoji: "⏸️" }),
-        button(cid("listen", "next", s.guildId), c.listen.next, ButtonStyle.Secondary, { emoji: "⏭️", disabled: s.index + 1 >= ch.length }),
-        button(cid("listen", "stop", s.guildId), c.listen.stop, ButtonStyle.Danger, { emoji: "⏹️" }),
-      ),
-    )
-    .addActionRowComponents(
-      row(
-        button(cid("listen", "cp", s.guildId), c.listen.checkpoints(s.checkpoints), s.checkpoints ? ButtonStyle.Success : ButtonStyle.Secondary, { emoji: "🧠", disabled: !s.source.lessonIds.length }),
-        linkButton(siteUrl(s.source.sitePath), c.common.openSite),
-      ),
-    );
-  return [box];
+/** The jump menu: the parts ("Deel N", or "N · title" when they have one), a window of 25 around the current one. */
+export function jumpRow(guildId: string, chapters: { n: number; title: string }[], index: number, c: Copy) {
+  const start = Math.max(0, Math.min(index - 12, chapters.length - 25));
+  const options = chapters.slice(start, start + 25).map((ch, k) =>
+    new StringSelectMenuOptionBuilder().setLabel(clip(c.listen.part(ch.n, ch.title), 100)).setValue(String(start + k)),
+  );
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder().setCustomId(cid("listen", "jump", guildId)).setPlaceholder(c.listen.jumpPlaceholder).addOptions(options),
+  );
 }
 
-async function updatePanel(s: ListenSession) {
-  try {
-    await s.panel?.edit(v2edit(panel(s)));
-  } catch (err) {
-    recordError("listen panel edit", err);
+const iconButton = (id: string, name: Parameters<typeof emo.btn>[0], style: ButtonStyle, disabled = false) =>
+  new ButtonBuilder().setCustomId(id).setEmoji(emo.btn(name)).setStyle(style).setDisabled(disabled);
+
+/** What the live panel needs, apart from the session itself (so it can be built in tests). */
+export interface PanelState {
+  guildId: string;
+  voiceChannelId: string;
+  sitePath: string;
+  hasLessons: boolean;
+  chapters: { n: number; title: string }[];
+  index: number;
+  endsAt: number;
+  paused: boolean;
+  checkpointActive: boolean;
+  checkpointsOn: boolean;
+}
+
+/** The text line and controls under the now-playing picture. */
+export function panelView(p: PanelState, c: Copy) {
+  const status = p.checkpointActive ? c.listen.checkpointRunning : p.paused ? c.listen.paused : c.listen.partEnds(p.index + 1, relTime(p.endsAt));
+  return {
+    blocks: [line(`<#${p.voiceChannelId}>`, status)],
+    rows: [
+      row(
+        iconButton(cid("listen", "prev", p.guildId), "prev", ButtonStyle.Secondary, p.index === 0),
+        p.paused ? iconButton(cid("listen", "resume", p.guildId), "play", ButtonStyle.Primary) : iconButton(cid("listen", "pause", p.guildId), "pause", ButtonStyle.Primary),
+        iconButton(cid("listen", "next", p.guildId), "next", ButtonStyle.Secondary, p.index + 1 >= p.chapters.length),
+        iconButton(cid("listen", "stop", p.guildId), "stop", ButtonStyle.Danger),
+      ),
+      row(
+        button(cid("listen", "cp", p.guildId), c.listen.checkpoints(p.checkpointsOn), p.checkpointsOn ? ButtonStyle.Success : ButtonStyle.Secondary, { emoji: emo.btn("brain"), disabled: !p.hasLessons }),
+        linkButton(siteUrl(p.sitePath), c.listen.readAlong),
+      ),
+      jumpRow(p.guildId, p.chapters, p.index, c) as unknown as ActionRowBuilder<never>,
+    ] as ReturnType<typeof row>[],
+  };
+}
+
+const panelState = (s: ListenSession): PanelState => ({
+  guildId: s.guildId,
+  voiceChannelId: s.voiceChannelId,
+  sitePath: s.source.sitePath,
+  hasLessons: s.source.lessonIds.length > 0,
+  chapters: s.source.chapters,
+  index: s.index,
+  endsAt: s.chapterEndsAt,
+  paused: s.pausedAt !== null,
+  checkpointActive: s.checkpoint !== null,
+  checkpointsOn: s.checkpoints,
+});
+
+const listenersOf = (s: ListenSession) => humansIn(s).map((m) => ({ id: `discord:${m.id}`, name: m.displayName }));
+const signature = (list: { id: string }[]) => list.map((x) => x.id).sort().join(",");
+
+async function renderPanel(s: ListenSession) {
+  if (!s.panel) return;
+  const c = copy(s.loc);
+  if (s.over || s.stopped || s.finished) {
+    const rows = [
+      row(button(cid("listen", "start", s.source.key), c.listen.again, ButtonStyle.Secondary, { emoji: emo.btn("play") }), linkButton(siteUrl(s.source.sitePath), c.listen.onSite)),
+    ];
+    if (s.finished) {
+      const scene = await listenEndScene({ cover: s.source.cover, title: s.source.name, parts: s.source.chapters.length }, s.loc);
+      s.scene = scene;
+      await s.panel.edit(sceneEdit({ scene, blocks: [line(`<#${s.voiceChannelId}>`, c.listen.finished)], rows }));
+    } else {
+      s.scene = null;
+      await s.panel.edit(sceneEdit({ scene: null, blocks: [`${emo.txt("listen")} **${md(s.source.title)}**\n${c.listen.stopped}`], rows }));
+    }
+    return;
   }
+  const list = listenersOf(s);
+  const listeners = await people(list);
+  s.listenerSig = signature(list);
+  s.renderedAt = Date.now();
+  const scene = await nowPlayingScene(
+    { cover: s.source.cover, title: s.source.name, part: s.index + 1, parts: s.source.chapters.length, listeners, paused: s.pausedAt !== null, checkpoint: s.checkpoint !== null },
+    s.loc,
+  );
+  s.scene = scene;
+  await s.panel.edit(sceneEdit({ scene, ...panelView(panelState(s), c) }));
+}
+
+/** Text and buttons only (keeps the picture). */
+async function renderText(s: ListenSession) {
+  if (!s.panel) return;
+  if (!s.scene || s.over || s.stopped || s.finished) return renderPanel(s);
+  const panel = s.panel;
+  await editKeep((p) => panel.edit(p), s.scene, panelView(panelState(s), copy(s.loc)));
+}
+
+/** Re-render the panel. Renders are queued one at a time and coalesced; `textOnly` keeps the picture. */
+function updatePanel(s: ListenSession, textOnly = false): Promise<void> {
+  if (s.renderQueued && !textOnly) return s.rendering;
+  s.renderQueued = !textOnly;
+  s.rendering = s.rendering.then(async () => {
+    if (!textOnly) s.renderQueued = false;
+    try {
+      await (textOnly ? renderText(s) : renderPanel(s));
+    } catch (err) {
+      recordError("listen panel edit", err);
+    }
+  });
+  return s.rendering;
 }
 
 // ---------- checkpoints ----------
@@ -227,12 +332,36 @@ function pickCheckpointQuestion(s: ListenSession) {
   return shuffle(qs)[0] ?? null;
 }
 
+type CheckpointData = Extract<QuestionData, { type: "mc" | "tf" }>;
+
+/**
+ * The options as shown (at most six, the right one always among them; true/false: Waar, Niet
+ * waar), the place of the right one, and the value each one's button sends.
+ */
+export function checkpointOptions(d: CheckpointData, c: Copy) {
+  if (d.type === "tf") return { options: [c.common.true, c.common.false], right: d.answer ? 0 : 1, shapes: shapesFor("tf", 2), values: [1, 0] };
+  const { options, index } = capOptions(d.options, d.answer);
+  return { options, right: index.indexOf(d.answer), shapes: shapesFor("mc", options.length), values: options.map((_, i) => i) };
+}
+
+/** The checkpoint question: gold picture, shape buttons and "Sluit <t:R>". */
+export async function checkpointView(o: { guildId: string; token: string; q: { prompt: string; data: QuestionData }; endsAt: number; loc: Loc }) {
+  const c = copy(o.loc);
+  const d = o.q.data as CheckpointData;
+  const opts = checkpointOptions(d, c);
+  const scene = await questionScene({ theme: "checkpoint", title: c.listen.checkpoint, chips: [], prompt: o.q.prompt, kind: "choice", options: opts.options, shapes: opts.shapes }, o.loc);
+  const buttons = opts.options.map((label, i) => button(cid("listen", "ans", o.guildId, o.token, opts.values[i]!), clip(label, 60), ButtonStyle.Secondary, { emoji: emo.shapeBtn(opts.shapes[i]!) }));
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 5) rows.push(row(...buttons.slice(i, i + 5)));
+  return { scene, blocks: [line(c.listen.checkpointIntro(CHECKPOINT_SECONDS), c.daily.closes(relTime(o.endsAt)))], rows };
+}
+
 async function runCheckpoint(s: ListenSession) {
   const q = pickCheckpointQuestion(s);
-  if (!q) return;
+  if (!q || (q.data.type !== "mc" && q.data.type !== "tf")) return;
   const c = copy(s.loc);
   const token = Date.now().toString(36);
-  const cp: Checkpoint = { token, questionId: q.id, message: null, answers: new Map(), done: () => {} };
+  const cp: Checkpoint = { token, questionId: q.id, message: null, answers: new Map(), names: new Map(), replies: new Map(), done: () => {}, closed: false };
   const endsAt = Date.now() + CHECKPOINT_SECONDS * 1000;
   // Wait for the time, or until everyone in the channel answered (or stop/next/prev). Set up
   // first, so those take effect while the question is still being posted or spoken.
@@ -246,21 +375,11 @@ async function runCheckpoint(s: ListenSession) {
   s.checkpoint = cp;
   void updatePanel(s);
   const d = q.data;
-  const options = d.type === "mc" ? d.options.map((o, i) => `${ANSWER_MARK[i]} **${LETTERS[i]}** ${md(o)}`).join("\n") : "";
-  const buttons =
-    d.type === "tf"
-      ? row(
-          button(cid("listen", "ans", s.guildId, token, 1), c.common.true, ButtonStyle.Success, { emoji: "✅" }),
-          button(cid("listen", "ans", s.guildId, token, 0), c.common.false, ButtonStyle.Danger, { emoji: "❌" }),
-        )
-      : row(...(d.type === "mc" ? d.options.slice(0, 5) : []).map((o, i) => button(cid("listen", "ans", s.guildId, token, i), `${LETTERS[i]}. ${clip(o, 60)}`, ButtonStyle.Secondary, { emoji: ANSWER_MARK[i] })));
-  const box = card(COLOR.gold)
-    .addTextDisplayComponents(text(`### 🧠 ${c.listen.checkpoint}\n-# ${c.listen.checkpointIntro(CHECKPOINT_SECONDS)} · ${relTime(endsAt)}`))
-    .addTextDisplayComponents(text(`**${md(q.prompt)}**${options ? `\n${options}` : ""}`))
-    .addActionRowComponents(buttons);
+  const opts = checkpointOptions(d, c);
   try {
+    const view = await checkpointView({ guildId: s.guildId, token, q, endsAt, loc: s.loc });
     const channel = await getClient()?.channels.fetch(s.textChannelId);
-    if (channel?.isSendable()) cp.message = await channel.send(v2([box]));
+    if (channel?.isSendable()) cp.message = await channel.send(sceneMessage(view));
   } catch (err) {
     recordError("checkpoint post", err);
   }
@@ -271,7 +390,7 @@ async function runCheckpoint(s: ListenSession) {
   }
   s.voice.sfx("checkpoint", "now");
   if (s.speak) {
-    const said = `${q.prompt} ${d.type === "mc" ? d.options.map((o, i) => `${LETTERS[i]}: ${o}.`).join(" ") : ""}`;
+    const said = `${q.prompt} ${d.type === "mc" ? opts.options.map((o, i) => `${["A", "B", "C", "D", "E", "F"][i]}: ${o}.`).join(" ") : ""}`;
     void speech(said, s.loc)
       .then((spoken) => {
         if (spoken && s.checkpoint === cp && !s.stopped) s.voice.mp3(spoken);
@@ -279,20 +398,30 @@ async function runCheckpoint(s: ListenSession) {
       .catch((err) => recordError("checkpoint speech", err));
   }
   await waited;
+  cp.closed = true;
   s.voice.stop();
-  // Reveal and award.
-  const correctIds = [...cp.answers].filter(([, v]) => checkAnswer(q.data, v)).map(([id]) => id);
+  // Reveal and award, all from one snapshot of the answers.
+  const entries = [...cp.answers];
+  const correctIds = entries.filter(([, at]) => at === opts.right).map(([id]) => id);
   const links = linkedUsers(correctIds);
   for (const uid of links.values()) await award(uid, CHECKPOINT_XP, "discord_checkpoint").catch(() => {});
-  const reveal = card(COLOR.mint)
-    .addTextDisplayComponents(text(`### 🧠 ${c.listen.checkpoint} · ${c.listen.checkpointCorrect(correctIds.length)}/${cp.answers.size}`))
-    .addTextDisplayComponents(text(`**${md(q.prompt)}**\n${c.quiz.answerWas(md(answerText(q.data, c)))}`));
-  const expl = "explanation" in q.data ? q.data.explanation : "";
-  if (expl) reveal.addTextDisplayComponents(text(`> ${md(clip(expl, 500))}`));
+  const everyone = await people(entries.map(([id]) => ({ id: `discord:${id}`, name: cp.names.get(id) ?? "" })));
+  const picks: Person[][] = opts.options.map(() => []);
+  entries.forEach(([, at], k) => picks[at]?.push(everyone[k]!));
   try {
-    await cp.message?.edit(v2edit([reveal]));
+    const scene = await revealScene(
+      { theme: "checkpoint", title: c.listen.checkpoint, chips: [], prompt: q.prompt, options: opts.options, shapes: opts.shapes, correct: [opts.right], picks, summary: c.listen.cpAnswers(correctIds.length, entries.length) },
+      s.loc,
+    );
+    await cp.message.edit(sceneEdit({ scene, blocks: d.explanation ? [quoteBlock(d.explanation)] : [] }));
   } catch (err) {
     recordError("checkpoint reveal", err);
+  }
+  // Each player's own result replaces their "locked in" note.
+  const right = `${emo.shapeTxt(opts.shapes[opts.right]!)} ${md(opts.options[opts.right] ?? "")}`;
+  for (const [id, reply] of cp.replies) {
+    const ok = correctIds.includes(id);
+    void reply.editReply({ content: note(ok ? "correct" : "wrong", `**${ok ? c.quiz.correct : c.quiz.wrong}**\n${c.quiz.answerWas(right)}`).content }).catch(() => {});
   }
   s.voice.sfx("reveal");
   await s.voice.idle();
@@ -419,13 +548,20 @@ export async function startListen(input: StartListenInput): Promise<{ ok: true }
     stopped: false,
     finished: false,
     checkpoint: null,
+    scene: null,
+    listenerSig: "",
+    renderedAt: 0,
+    rendering: Promise.resolve(),
+    renderQueued: false,
     aloneSince: null,
     watch: setInterval(() => {
       // Leave when the channel has been empty for a minute.
       if (humansIn(s).length) s.aloneSince = null;
       else if (s.aloneSince === null) s.aloneSince = Date.now();
       else if (Date.now() - s.aloneSince > 60_000) stop(s);
-    }, 15_000),
+      // New faces in the picture, at most every 10 seconds.
+      if (!s.over && Date.now() - s.renderedAt >= 10_000 && signature(listenersOf(s)) !== s.listenerSig) void updatePanel(s);
+    }, 10_000),
     offVoice: () => {},
     over: false,
     ended,
@@ -435,13 +571,21 @@ export async function startListen(input: StartListenInput): Promise<{ ok: true }
   s.offVoice = voice.onDestroy(() => stop(s));
   sessions.set(input.guildId, s);
   try {
+    const list = listenersOf(s);
+    s.listenerSig = signature(list);
+    s.renderedAt = Date.now();
+    s.scene = await nowPlayingScene(
+      { cover: source.cover, title: source.name, part: 1, parts: source.chapters.length, listeners: await people(list), paused: false, checkpoint: false },
+      s.loc,
+    );
+    const body = { scene: s.scene, ...panelView(panelState(s), c) };
     if (input.interaction) {
-      if (input.interaction.deferred || input.interaction.replied) await input.interaction.editReply(v2edit(panel(s)));
-      else await input.interaction.reply(v2(panel(s)));
+      if (input.interaction.deferred || input.interaction.replied) await input.interaction.editReply(sceneEdit(body));
+      else await input.interaction.reply(sceneMessage(body));
       s.panel = await input.interaction.fetchReply();
     } else {
       const channel = await getClient()?.channels.fetch(input.textChannelId);
-      if (channel?.isSendable()) s.panel = await channel.send(v2(panel(s)));
+      if (channel?.isSendable()) s.panel = await channel.send(sceneMessage(body));
     }
   } catch (err) {
     recordError("listen panel post", err);
@@ -461,49 +605,57 @@ const memberVoice = (i: ChatInputCommandInteraction | ButtonInteraction) => (i.m
 /** /listen source */
 export async function onListenCommand(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
-  if (!ctx.guildId) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.guildOnly))], { ephemeral: true }));
+  if (!ctx.guildId) return i.reply(note("wrong", c.common.guildOnly, { ephemeral: true }));
   const vc = memberVoice(i);
-  if (!vc) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.needVoice))], { ephemeral: true }));
+  if (!vc) return i.reply(note("wrong", c.common.needVoice, { ephemeral: true }));
   const key = i.options.getString("source", true);
   await i.deferReply();
   const res = await startListen({ guildId: ctx.guildId, voiceChannelId: vc.id, textChannelId: i.channelId, sourceKey: key, startedBy: ctx.me.name, interaction: i });
-  if (!res.ok) await i.editReply(v2edit([card(COLOR.pink).addTextDisplayComponents(text(res.error))]));
+  if (!res.ok) await failPrivately(i, res.error);
 }
 
 /** "Listen in voice" button of /lesson. */
 export async function listenFromButton(i: ButtonInteraction, ctx: Ctx, sourceKey: string) {
   const { c } = ctx;
-  if (!ctx.guildId) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.guildOnly))], { ephemeral: true }));
+  if (!ctx.guildId) return i.reply(note("wrong", c.common.guildOnly, { ephemeral: true }));
   const vc = memberVoice(i);
-  if (!vc) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.needVoice))], { ephemeral: true }));
+  if (!vc) return i.reply(note("wrong", c.common.needVoice, { ephemeral: true }));
   await i.deferReply();
   const res = await startListen({ guildId: ctx.guildId, voiceChannelId: vc.id, textChannelId: i.channelId, sourceKey, startedBy: ctx.me.name, interaction: i });
-  if (!res.ok) await i.editReply(v2edit([card(COLOR.pink).addTextDisplayComponents(text(res.error))]));
+  if (!res.ok) await failPrivately(i, res.error);
+}
+
+/** People in the channel, or server managers, may steer the player. */
+function mayControl(i: ButtonInteraction | StringSelectMenuInteraction, s: ListenSession) {
+  const inChannel = (i.member as GuildMember | null)?.voice?.channelId === s.voiceChannelId;
+  return inChannel || !!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
 }
 
 export async function onListenButton(i: ButtonInteraction, ctx: Ctx, args: string[]) {
   const [action, guildId, token, value] = args;
   const s = sessions.get(guildId!);
   const { c } = ctx;
-  if (!s) return i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(c.listen.stopped))], { ephemeral: true }));
+  if (!s) return i.reply(note("timer", c.listen.stopped, { ephemeral: true }));
 
   if (action === "ans") {
     const cp = s.checkpoint;
-    if (!cp || cp.token !== token) return i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(c.battle.notNow))], { ephemeral: true }));
-    if (cp.answers.has(ctx.me.discordId)) return i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(c.battle.already))], { ephemeral: true }));
+    if (!cp || cp.token !== token || cp.closed) return i.reply(note("timer", c.battle.notNow, { ephemeral: true }));
+    if (cp.answers.has(ctx.me.discordId)) return i.reply(note("timer", c.battle.already, { ephemeral: true }));
     const q = db.select().from(schema.question).where(eq(schema.question.id, cp.questionId)).get();
-    const v = q?.data.type === "tf" ? Number(value) === 1 : Number(value);
-    cp.answers.set(ctx.me.discordId, v);
+    if (!q || (q.data.type !== "tf" && q.data.type !== "mc")) return i.deferUpdate();
+    // Kept as the place of the option: the reveal grades and draws by place.
+    const o = checkpointOptions(q.data, copy(s.loc));
+    const at = o.values.indexOf(Number(value));
+    cp.answers.set(ctx.me.discordId, at);
+    cp.names.set(ctx.me.discordId, ctx.me.name);
     const listeners = humansIn(s).map((m) => m.id);
     if (listeners.length && listeners.every((id) => cp.answers.has(id))) cp.done();
-    const mark = q?.data.type === "tf" ? (v ? `✅ ${c.common.true}` : `❌ ${c.common.false}`) : `${ANSWER_MARK[Number(value)]} **${LETTERS[Number(value)]}**`;
-    return i.reply(v2([card(COLOR.primary).addTextDisplayComponents(text(c.battle.lockedIn(mark)))], { ephemeral: true }));
+    const mark = `${emo.shapeTxt(o.shapes[at]!)} ${md(clip(o.options[at] ?? "", 60))}`;
+    cp.replies.set(ctx.me.discordId, i);
+    return i.reply(note("target", c.battle.lockedIn(mark), { ephemeral: true }));
   }
 
-  // Controls: people in the channel, or server managers.
-  const inChannel = (i.member as GuildMember | null)?.voice?.channelId === s.voiceChannelId;
-  if (!inChannel && !i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
-    return i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(c.common.needVoice))], { ephemeral: true }));
+  if (!mayControl(i, s)) return i.reply(note("wrong", c.common.needVoice, { ephemeral: true }));
 
   switch (action) {
     case "pause":
@@ -539,6 +691,21 @@ export async function onListenButton(i: ButtonInteraction, ctx: Ctx, args: strin
       break;
   }
   await i.deferUpdate();
-  if (action !== "stop") void updatePanel(s);
+  if (action === "cp") void updatePanel(s, true);
+  else if (action === "pause" || action === "resume") void updatePanel(s);
 }
 
+/** The "Jump to a part…" select. */
+export async function onListenJump(i: StringSelectMenuInteraction, ctx: Ctx, args: string[]) {
+  const s = sessions.get(args[1]!);
+  const { c } = ctx;
+  if (!s) return i.reply(note("timer", c.listen.stopped, { ephemeral: true }));
+  if (!mayControl(i, s)) return i.reply(note("wrong", c.common.needVoice, { ephemeral: true }));
+  const to = Number(i.values[0]);
+  await i.deferUpdate();
+  // The current part: nothing to do. Otherwise the run loop picks it up and re-renders.
+  if (!Number.isInteger(to) || to < 0 || to >= s.source.chapters.length || to === s.index) return;
+  s.jumpTo = to;
+  s.checkpoint?.done();
+  s.voice.stop();
+}

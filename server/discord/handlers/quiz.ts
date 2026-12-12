@@ -21,15 +21,20 @@ import { award, todayQuizFactor } from "../../routes/learn";
 import { XP } from "../../../shared/game";
 import { SessionStore, type Ctx } from "../context";
 import { lessonsInScope, questionCounts, scopedLesson, type ScopedLesson } from "../guilds";
-import type { Copy } from "../i18n";
+import type { Copy, Loc } from "../i18n";
 import { logEvent } from "../events";
-import { ANSWER_MARK, ButtonStyle, COLOR, LETTERS, button, card, cid, clip, linkButton, md, row, sep, siteUrl, text, v2, v2edit } from "../ui";
+import { emo } from "../emoji";
+import { quizMistakes, reviews } from "../review";
+import { answerScene, questionScene, quizResultScene, revealScene } from "../scenes";
+import { capOptions, shapeOf, shapesFor, type ShapeName } from "../shapes";
+import { ButtonStyle, button, cid, clip, cmd, line, linkButton, note, quoteBlock, row, siteUrl, type SceneMessage } from "../ui";
+import { deliver } from "./deliver";
 
 type Question = typeof schema.question.$inferSelect;
 const QUIZ_TYPES = ["mc", "tf", "fill", "order"] as const;
 const QUIZ_LENGTH = 5;
 
-interface QuizSession {
+export interface QuizSession {
   createdAt: number;
   discordId: string;
   lesson: ScopedLesson;
@@ -47,13 +52,29 @@ const sessions = new SessionStore<QuizSession>(45 * 60_000);
 export function answerText(d: QuestionData, c: Copy): string {
   switch (d.type) {
     case "mc":
-      return `${ANSWER_MARK[d.answer]} ${LETTERS[d.answer]}. ${d.options[d.answer]}`;
+      return `${emo.shapeTxt(shapeOf(d.options, d.answer, d.answer) ?? "triangle")} ${d.options[d.answer]}`;
     case "tf":
       return d.answer ? c.common.true : c.common.false;
     case "fill":
       return d.answers[0] ?? "";
     case "order":
       return d.items.map((x, i) => `${i + 1}. ${x}`).join(" · ");
+    case "open":
+      return d.modelAnswer;
+  }
+}
+
+/** The right answer as plain text (pictures can't draw emoji). */
+function answerPlain(d: QuestionData) {
+  switch (d.type) {
+    case "mc":
+      return d.options[d.answer] ?? "";
+    case "tf":
+      return d.answer ? "Waar" : "Niet waar";
+    case "fill":
+      return d.answers[0] ?? "";
+    case "order":
+      return d.items.join(" · ");
     case "open":
       return d.modelAnswer;
   }
@@ -79,31 +100,50 @@ function pickQuestions(lessonId: string) {
     .sort((a, b) => a.difficulty - b.difficulty);
 }
 
-function questionView(sid: string, s: QuizSession, c: Copy) {
+const letter = (n: number) => String.fromCharCode(65 + n);
+const BUTTONS_PER_ROW = 5;
+
+function chipsOf(s: QuizSession, c: Copy) {
+  return [c.quiz.chip(s.index + 1, s.questions.length), clip(`${s.lesson.code} ${s.lesson.title}`, 40)];
+}
+
+/**
+ * The options a choice question shows (at most six, the right one always among them): Waar / Niet
+ * waar for true/false. `right` is the place of the right one; `index` maps a place to the option
+ * in the question (multiple choice).
+ */
+function choiceOf(d: QuestionData, c: Copy): { options: string[]; shapes: ShapeName[]; right: number; index: number[] } | null {
+  if (d.type === "mc") {
+    const { options, index } = capOptions(d.options, d.answer);
+    return { options, shapes: shapesFor("mc", options.length), right: index.indexOf(d.answer), index };
+  }
+  if (d.type === "tf") return { options: [c.common.true, c.common.false], shapes: shapesFor("tf", 2), right: d.answer ? 0 : 1, index: [] };
+  return null;
+}
+
+async function questionMessage(sid: string, s: QuizSession, c: Copy, loc: Loc): Promise<SceneMessage> {
   const q = s.questions[s.index]!;
   const d = q.data;
-  const box = card(COLOR.primary)
-    .addTextDisplayComponents(text(`-# ${md(c.quiz.title(s.lesson.code, s.lesson.title))} · ${c.quiz.progress(s.index + 1, s.questions.length)}`))
-    .addTextDisplayComponents(text(`### ${md(q.prompt)}`));
-  if (d.type === "mc") {
-    box.addTextDisplayComponents(text(d.options.map((o, i) => `${ANSWER_MARK[i]} **${LETTERS[i]}** ${md(o)}`).join("\n")));
-    box.addSeparatorComponents(sep());
-    box.addActionRowComponents(row(...d.options.slice(0, 5).map((o, i) => button(cid("quiz", "a", sid, s.index, i), `${LETTERS[i]}. ${clip(o, 70)}`, ButtonStyle.Secondary, { emoji: ANSWER_MARK[i] }))));
-  } else if (d.type === "tf") {
-    box.addActionRowComponents(
-      row(
-        button(cid("quiz", "a", sid, s.index, 1), c.common.true, ButtonStyle.Success, { emoji: "✅" }),
-        button(cid("quiz", "a", sid, s.index, 0), c.common.false, ButtonStyle.Danger, { emoji: "❌" }),
-      ),
-    );
-  } else if (d.type === "fill") {
-    box.addActionRowComponents(row(button(cid("quiz", "fill", sid, s.index), c.quiz.fillButton, ButtonStyle.Primary, { emoji: "✏️" })));
-  } else if (d.type === "order") {
-    const items = shownItems(s, s.index);
-    box.addTextDisplayComponents(text(items.map((x) => `• ${md(x)}`).join("\n")));
-    box.addActionRowComponents(row(button(cid("quiz", "order", sid, s.index), c.quiz.orderButton, ButtonStyle.Primary, { emoji: "🔢" })));
+  const chips = chipsOf(s, c);
+  const base = { theme: "quiz" as const, chips, prompt: q.prompt };
+  const choice = choiceOf(d, c);
+  if (choice) {
+    const scene = await questionScene({ ...base, kind: "choice", options: choice.options, shapes: choice.shapes }, loc);
+    const buttons = choice.options.map((o, i) => {
+      // True/false: the answer is 1 for Waar, 0 for Niet waar.
+      const value = d.type === "tf" ? (i === 0 ? 1 : 0) : i;
+      return button(cid("quiz", "a", sid, s.index, value), clip(o, 60), ButtonStyle.Secondary, { emoji: emo.shapeBtn(choice.shapes[i]!) });
+    });
+    const rows = [];
+    for (let k = 0; k < buttons.length; k += BUTTONS_PER_ROW) rows.push(row(...buttons.slice(k, k + BUTTONS_PER_ROW)));
+    return { scene, rows };
   }
-  return [box];
+  if (d.type === "fill") {
+    const scene = await questionScene({ ...base, kind: "fill" }, loc);
+    return { scene, rows: [row(button(cid("quiz", "fill", sid, s.index), c.quiz.fillButton, ButtonStyle.Primary))] };
+  }
+  const scene = await questionScene({ ...base, kind: "order", items: shownItems(s, s.index) }, loc);
+  return { scene, rows: [row(button(cid("quiz", "order", sid, s.index), c.quiz.orderButton, ButtonStyle.Primary))] };
 }
 
 function shownItems(s: QuizSession, index: number) {
@@ -117,22 +157,32 @@ function shownItems(s: QuizSession, index: number) {
   return items ?? [];
 }
 
-function feedbackView(sid: string, s: QuizSession, c: Copy, correct: boolean, given: string) {
-  const q = s.questions[s.index]!;
-  const last = s.index + 1 >= s.questions.length;
-  const explanation = "explanation" in q.data ? q.data.explanation : "";
-  const box = card(correct ? COLOR.mint : COLOR.pink)
-    .addTextDisplayComponents(text(`-# ${md(c.quiz.title(s.lesson.code, s.lesson.title))} · ${c.quiz.progress(s.index + 1, s.questions.length)}`))
-    .addTextDisplayComponents(text(`### ${correct ? "✅" : "❌"} ${correct ? c.quiz.correct : c.quiz.wrong}`))
-    .addTextDisplayComponents(text(`${md(q.prompt)}\n${c.quiz.yourAnswer(md(given))}\n${c.quiz.answerWas(md(answerText(q.data, c)))}`));
-  if (explanation) box.addSeparatorComponents(sep()).addTextDisplayComponents(text(`**${c.common.explanation}** · ${md(explanation)}`));
-  box.addActionRowComponents(row(button(cid("quiz", "next", sid), last ? c.quiz.finish : c.quiz.next, ButtonStyle.Primary, { emoji: last ? "🏁" : "➡️" })));
-  return [box];
+/** What the player gave, for the picture: the choice index, or the typed / ordered text. */
+interface Given {
+  mine: number | null;
+  yours: string;
 }
 
-async function finish(sid: string, s: QuizSession, ctx: Ctx) {
+async function feedbackMessage(sid: string, s: QuizSession, c: Copy, loc: Loc, correct: boolean, given: Given): Promise<SceneMessage> {
+  const q = s.questions[s.index]!;
+  const d = q.data;
+  const last = s.index + 1 >= s.questions.length;
+  const base = { theme: "quiz" as const, chips: chipsOf(s, c), prompt: q.prompt };
+  const choice = choiceOf(d, c);
+  const scene = choice
+    ? await revealScene({ ...base, options: choice.options, shapes: choice.shapes, correct: [choice.right], mine: given.mine, summary: correct ? c.quiz.correct : c.quiz.wrong }, loc)
+    : await answerScene({ ...base, yours: given.yours, right: d.type === "order" ? d.items.join(" · ") : answerPlain(d), correct }, loc);
+  const explanation = "explanation" in d ? d.explanation.trim() : "";
+  return {
+    scene,
+    blocks: explanation ? [quoteBlock(explanation)] : [],
+    rows: [row(button(cid("quiz", "next", sid), last ? c.quiz.finish : c.quiz.next, ButtonStyle.Primary, { emoji: emo.btn(last ? "trophy" : "next") }))],
+  };
+}
+
+async function finish(sid: string, s: QuizSession, ctx: Ctx): Promise<SceneMessage> {
   sessions.delete(sid);
-  const { c } = ctx;
+  const { c, loc } = ctx;
   const max = s.questions.length;
   const correct = s.results.filter(Boolean).length;
   let xp = 0;
@@ -146,17 +196,18 @@ async function finish(sid: string, s: QuizSession, ctx: Ctx) {
     xp = res.gained;
   }
   logEvent("quiz", { guildId: ctx.guildId, userId: ctx.me.discordId, detail: { lessonId: s.lesson.id, correct, max, linked: !!ctx.me.userId } });
-  const perfect = correct === max;
-  const box = card(perfect ? COLOR.gold : COLOR.primary)
-    .addTextDisplayComponents(text(`## ${perfect ? "🏆" : "🎯"} ${c.quiz.resultTitle}`))
-    .addTextDisplayComponents(text(`${md(c.quiz.title(s.lesson.code, s.lesson.title))}\n${c.quiz.score(correct, max)}${perfect ? `\n${c.quiz.perfect}` : ""}`))
-    .addTextDisplayComponents(text(s.results.map((r) => (r ? "🟩" : "🟥")).join(" ")));
-  if (xp > 0) box.addTextDisplayComponents(text(`**${c.common.xp(xp)}**`));
-  if (!ctx.me.userId) box.addSeparatorComponents(sep()).addTextDisplayComponents(text(`-# ${c.common.linkHint}`));
-  box.addActionRowComponents(
-    row(button(cid("quiz", "start", s.lesson.id), c.quiz.again, ButtonStyle.Primary, { emoji: "🔁" }), linkButton(siteUrl(`/lesson/${s.lesson.id}`), c.common.openSite)),
-  );
-  return [box];
+  const lesson = `${s.lesson.code} ${s.lesson.title}`;
+  const mistakes = quizMistakes(s, { true: c.common.true, false: c.common.false });
+  const rows = [
+    button(cid("quiz", "start", s.lesson.id), c.quiz.again, ButtonStyle.Primary),
+    linkButton(siteUrl(`/lesson/${s.lesson.id}`), c.common.openSite),
+  ];
+  if (mistakes.length) {
+    const reviewId = reviews.create({ ownerDiscordId: s.discordId, title: lesson, items: mistakes, createdAt: Date.now() });
+    rows.unshift(button(cid("review", "q", reviewId), c.quiz.reviewButton, ButtonStyle.Secondary, { emoji: emo.btn("review") }));
+  }
+  const scene = await quizResultScene({ lesson, score: correct, total: max, xp: ctx.me.userId ? xp : null, dots: s.results.map(Boolean) }, loc);
+  return { scene, blocks: ctx.me.userId ? [] : [line(c.common.linkHint(cmd("link")))], rows: [row(...rows)] };
 }
 
 /** /quiz [lesson] or the "quiz" button of /lesson. */
@@ -165,34 +216,34 @@ export async function startQuiz(i: ChatInputCommandInteraction | ButtonInteracti
   let lesson: ScopedLesson | null = null;
   if (lessonId) {
     lesson = scopedLesson(ctx.guildId, lessonId);
-    if (!lesson) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.lessonNotFound))], { ephemeral: true }));
+    if (!lesson) return i.reply(note("wrong", c.common.lessonNotFound, { ephemeral: true }));
   } else {
     const options = quizzableLessons(ctx.guildId);
-    if (!options.length) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.common.noContent))], { ephemeral: true }));
+    if (!options.length) return i.reply(note("wrong", c.common.noContent, { ephemeral: true }));
     lesson = options[Math.floor(Math.random() * options.length)]!;
   }
   const questions = pickQuestions(lesson.id);
-  if (questions.length < 1) return i.reply(v2([card(COLOR.pink).addTextDisplayComponents(text(c.quiz.noQuestions))], { ephemeral: true }));
+  if (questions.length < 1) return i.reply(note("wrong", c.quiz.noQuestions, { ephemeral: true }));
   const s: QuizSession = { createdAt: Date.now(), discordId: ctx.me.discordId, lesson, questions, shown: new Map(), index: 0, results: questions.map(() => null), answers: [] };
   const sid = sessions.create(s);
-  return i.reply(v2(questionView(sid, s, c), { ephemeral: true }));
+  return deliver(i, "reply", () => questionMessage(sid, s, c, ctx.loc));
 }
 
 function ownSession(i: ButtonInteraction | ModalSubmitInteraction, ctx: Ctx, sid: string) {
   const s = sessions.get(sid);
   if (!s) {
-    void i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.expired))], { ephemeral: true })).catch(() => {});
+    void i.reply(note("timer", ctx.c.common.expired, { ephemeral: true })).catch(() => {});
     return null;
   }
   if (s.discordId !== ctx.me.discordId) {
-    void i.reply(v2([card(COLOR.muted).addTextDisplayComponents(text(ctx.c.common.notYours))], { ephemeral: true })).catch(() => {});
+    void i.reply(note("wrong", ctx.c.common.notYours, { ephemeral: true })).catch(() => {});
     return null;
   }
   return s;
 }
 
 /** Record the first answer to a question, then show the feedback. */
-async function answer(i: ButtonInteraction | ModalSubmitInteraction, ctx: Ctx, sid: string, s: QuizSession, index: number, value: unknown, given: string) {
+async function answer(i: ButtonInteraction | ModalSubmitInteraction, ctx: Ctx, sid: string, s: QuizSession, index: number, value: unknown, given: string, shown: Given) {
   if (index !== s.index || s.results[index] !== null) return i.deferUpdate();
   const q = s.questions[index]!;
   const correct = checkAnswer(q.data, value);
@@ -208,9 +259,8 @@ async function answer(i: ButtonInteraction | ModalSubmitInteraction, ctx: Ctx, s
       })
       .run();
   }
-  const view = feedbackView(sid, s, ctx.c, correct, given);
-  if (i.isModalSubmit()) return i.isFromMessage() ? i.update(v2edit(view)) : i.reply(v2(view, { ephemeral: true }));
-  return i.update(v2edit(view));
+  const mode = i.isModalSubmit() && !i.isFromMessage() ? "reply" : "update";
+  return deliver(i, mode, () => feedbackMessage(sid, s, ctx.c, ctx.loc, correct, shown));
 }
 
 export async function onQuizButton(i: ButtonInteraction, ctx: Ctx, args: string[]) {
@@ -221,17 +271,25 @@ export async function onQuizButton(i: ButtonInteraction, ctx: Ctx, args: string[
   if (!s) return;
   if (action === "next") {
     if (s.results[s.index] === null) return i.deferUpdate();
-    if (s.index + 1 >= s.questions.length) return i.update(v2edit(await finish(sid, s, ctx)));
+    if (s.index + 1 >= s.questions.length) return deliver(i, "update", () => finish(sid, s, ctx));
     s.index++;
-    return i.update(v2edit(questionView(sid, s, ctx.c)));
+    return deliver(i, "update", () => questionMessage(sid, s, ctx.c, ctx.loc));
   }
   const index = Number(b);
   const q = s.questions[index];
   if (!q || index !== s.index) return i.deferUpdate();
   if (action === "a") {
     const v = Number(cArg);
-    if (q.data.type === "mc") return answer(i, ctx, sid, s, index, v, `${LETTERS[v]}. ${q.data.options[v] ?? ""}`);
-    if (q.data.type === "tf") return answer(i, ctx, sid, s, index, v === 1, v === 1 ? ctx.c.common.true : ctx.c.common.false);
+    if (q.data.type === "mc") {
+      // The button holds the place it shows in; the answer is the option there.
+      const shown = choiceOf(q.data, ctx.c)!;
+      const text = shown.options[v] ?? "";
+      return answer(i, ctx, sid, s, index, shown.index[v] ?? -1, `${letter(v)}. ${text}`, { mine: v, yours: text });
+    }
+    if (q.data.type === "tf") {
+      const label = v === 1 ? ctx.c.common.true : ctx.c.common.false;
+      return answer(i, ctx, sid, s, index, v === 1, label, { mine: v === 1 ? 0 : 1, yours: label });
+    }
     return i.deferUpdate();
   }
   if (action === "fill") {
@@ -272,12 +330,12 @@ export async function onQuizModal(i: ModalSubmitInteraction, ctx: Ctx, args: str
   const index = Number(idx);
   if (action === "fillsubmit") {
     const value = i.fields.getTextInputValue("answer").trim();
-    return answer(i, ctx, sid!, s, index, value, value);
+    return answer(i, ctx, sid!, s, index, value, value, { mine: null, yours: value });
   }
   if (action === "ordersubmit") {
     const items = shownItems(s, index);
     const picked = items.map((_, pos) => items[Number(i.fields.getStringSelectValues(`p${pos}`)[0])] ?? "");
-    return answer(i, ctx, sid!, s, index, picked, picked.map((x, k) => `${k + 1}. ${x}`).join(" · "));
+    return answer(i, ctx, sid!, s, index, picked, picked.map((x, k) => `${k + 1}. ${x}`).join(" · "), { mine: null, yours: picked.join(" · ") });
   }
 }
 

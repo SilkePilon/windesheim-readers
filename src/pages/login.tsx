@@ -16,7 +16,7 @@ import { storageGet, storageSet } from "@/lib/storage";
 import { ApiError, parseRetryAfter } from "@/lib/api";
 import { rateLimitText } from "@/lib/error-text";
 import { LIMITS } from "@shared/limits";
-import { returnPath } from "@/lib/return-path";
+import { loginReturnPath } from "@/lib/return-path";
 
 const ALLOWED = /@(student\.)?windesheim\.nl$/i;
 const LAST_EMAIL = "wr.login.email";
@@ -35,7 +35,7 @@ export default function LoginPage() {
   const { t, i18n } = useTranslation();
   const { data: me, isLoading } = useMe();
   const [params] = useSearchParams();
-  const back = returnPath(useLocation().state);
+  const back = loginReturnPath(useLocation().state, params);
   const [initial] = useState(remembered);
   const [value, setValue] = useState(initial.value);
   const [override, setOverride] = useState<EmailDomainKind | undefined>(initial.override);

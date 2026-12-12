@@ -14,6 +14,8 @@ interface Stored {
   clientSecret?: string; // encrypted
   /** Hash of the last command set registered with Discord (skip re-registering unchanged). */
   commandsHash?: string;
+  /** Bookkeeping of other one-time syncs with Discord (emoji manifest, banner, role metadata). */
+  sync?: Record<string, unknown>;
 }
 
 function load(): Stored {
@@ -83,6 +85,13 @@ export function updateDiscordConfig(patch: { enabled?: boolean; clientId?: strin
   if (patch.clientSecret !== undefined) s.clientSecret = patch.clientSecret.trim() ? encrypt(patch.clientSecret.trim()) : undefined;
   if (patch.token !== undefined || patch.clientId !== undefined) delete s.commandsHash;
   save(s);
+}
+
+/** Sync bookkeeping by key (kept across config updates). */
+export const getSync = <T>(key: string): T | undefined => load().sync?.[key] as T | undefined;
+export function setSync(key: string, value: unknown) {
+  const s = load();
+  save({ ...s, sync: { ...s.sync, [key]: value } });
 }
 
 export const getCommandsHash = () => load().commandsHash;

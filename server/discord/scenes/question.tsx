@@ -236,7 +236,7 @@ export interface RevealData {
   counts?: number[];
   /** Share per option, 0–100 (daily question: no avatars). */
   percents?: number[];
-  /** The player's own pick (solo quiz). */
+  /** The player's own pick (solo quiz); null when they gave none. A wrong or missing pick turns the summary pill pink. */
   mine?: number | null;
   /** The result pill, e.g. "3 van 5 goed". */
   summary: string;

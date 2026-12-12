@@ -206,7 +206,7 @@ export function Inset({ bg, shade, lip, radius, style, children }: { bg: string;
   return (
     <div style={{ position: "relative", display: "flex", borderRadius: radius, background: shade, ...style }}>
       <div style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: lip, borderRadius: radius, background: bg }} />
-      {children ? <div style={{ position: "relative", display: "flex" }}>{children}</div> : null}
+      {children == null ? null : <div style={{ position: "relative", display: "flex" }}>{children}</div>}
     </div>
   );
 }

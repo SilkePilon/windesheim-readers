@@ -16,7 +16,7 @@ function clipAlt(alt: string): string {
   return `${s.slice(0, end)}…`;
 }
 
-/** Render a scene in-process (~20–40 ms warm for 1200 px). */
+/** Render a scene in-process (warm: ~45 ms for a 1200×660 scene, ~100 ms for the tallest). */
 export async function renderScene(node: ReactNode, size: { width: number; height: number }, alt: string, name = "scene.png"): Promise<Scene> {
   return { png: await renderPng(node, size), name, alt: clipAlt(alt) };
 }

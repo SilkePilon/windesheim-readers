@@ -156,7 +156,7 @@ Every surface below replaces its current `card(...)` view. Copy keys are added t
   - the prompt;
   - four coloured answer tiles with shapes, like the site's battle stage.
   - Text line: "Sluit <t:R> · 3 van 5 hebben geantwoord" (edits throttled as now, 1.2 s).
-  - Buttons: one per option, with its shape glyph and clipped label.
+  - Buttons: one per option, with its shape glyph and clipped label. A second row holds Stop.
 - **Reveal picture:**
   - wrong tiles flattened to translucent;
   - the correct tile in full colour with a white ring and a check;
@@ -166,7 +166,10 @@ Every surface below replaces its current `card(...)` view. Copy keys are added t
     - the explanation as a quote;
     - with `showScoreboard`, a top-3 line with the crown icon;
     - "Volgende vraag <t:R>";
-    - a "Hele stand" button that shows the full ranking ephemerally.
+    - a "Hele stand" button that shows the full ranking ephemerally, next to Stop.
+- **Stop stays on every live board:** lobby, countdown, question and reveal.
+  - It is an icon-only Danger button. Only the host or someone with Manage Server can use it; anyone else gets a private note.
+  - v1.4.1 fixed this in the current board. The test `tests/discord-battle.test.ts` ("the host can stop it during questions and reveals") must keep passing on the new board.
 - **"Jouw spel" panel (new).** One private panel per player:
   - **Created** by the player's first answer click, as an ephemeral reply.
   - **Updated** by later clicks: they `deferUpdate`, and the panel is edited through the first click's token. After ~14 minutes a click makes a fresh panel.

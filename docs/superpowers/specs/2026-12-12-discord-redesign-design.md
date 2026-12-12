@@ -135,13 +135,13 @@ Every surface below replaces its current `card(...)` view. Copy keys are added t
        - To battle one lesson, use the command's `lesson` option (it has autocomplete over all lessons in scope). The field then becomes a Text Display showing that lesson; the same happens for a `reader` given in the command.
        - *My call:* the app has no notion of a "current week", so the select doesn't guess at lessons.
     2. **Hoeveel vragen?** Radio: 5 / 10 / 15 / 20.
-    3. **Tempo.** Radio: Snel 10 s / Normaal 20 s / Rustig 30 s / Heel rustig 60 s.
+    3. **Tempo.** Radio: Snel 10 s / Normaal 20 s / Rustig 30 s / Heel rustig 60 s. **Default: Rustig 30 s.** The clock starts only after the bot has read the question aloud (v1.4.1 fix: the owner asked for much more time because the reading takes long).
     4. **Moeilijkheid.** Radio: Makkelijk / Gemengd / Moeilijk.
     5. **Extra's.** Checkbox group:
        - "Lees de vragen voor in de call", shown only when TTS is available and the server allows speech;
        - "Dubbele punten bij de laatste vraag" (`points: lastDouble`);
        - "Tussenstand na elke vraag" (`showScoreboard`).
-  - Defaults match `DEFAULT_BATTLE_SETTINGS`. Submitting posts the lobby.
+  - Defaults match `DEFAULT_BATTLE_SETTINGS`, except the answer time: 30 s after the reading (`DISCORD_DEFAULT_SECONDS`). Submitting posts the lobby.
   - "Nog een battle" opens the same form, prefilled with the last settings.
 - **Lobby picture:**
   - the subject title and setting chips (e.g. "10 vragen · 20 s · gemengd");

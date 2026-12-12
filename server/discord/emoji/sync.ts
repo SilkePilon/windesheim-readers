@@ -30,7 +30,19 @@ export function planEmojiSync(local: Record<string, string>, remote: { id: strin
   return { upload, replace, ids };
 }
 
-export async function syncEmojis(client: Client) {
+let running: Promise<void> | null = null;
+
+/** One sync at a time: a call while one runs gets the same promise. */
+export function syncEmojis(client: Client): Promise<void> {
+  if (running) return running;
+  const run = runSync(client).finally(() => {
+    if (running === run) running = null;
+  });
+  running = run;
+  return run;
+}
+
+async function runSync(client: Client) {
   try {
     const emojis = client.application?.emojis;
     if (!emojis) return;

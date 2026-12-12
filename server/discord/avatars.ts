@@ -12,8 +12,14 @@ const MAX_BYTES = 512 * 1024;
 
 const cache = new Map<string, { value: string | null; expires: number }>();
 
+const pending = new Map<string, Promise<string | null>>();
+
 /** Forget everything (tests). */
-export const clearAvatarCache = () => cache.clear();
+export const clearAvatarCache = () => {
+  cache.clear();
+  pending.clear();
+};
+export const avatarCacheSize = () => cache.size;
 
 export function discordIdOf(playerId: string): string | null {
   if (playerId.startsWith("discord:")) return playerId.slice("discord:".length) || null;
@@ -58,6 +64,14 @@ export async function avatarDataUri(discordId: string | null): Promise<string | 
     cache.set(discordId, hit);
     return hit.value;
   }
+  const inflight = pending.get(discordId);
+  if (inflight) return inflight;
+  const p = fetchOnce(discordId).finally(() => pending.delete(discordId));
+  pending.set(discordId, p);
+  return p;
+}
+
+async function fetchOnce(discordId: string): Promise<string | null> {
   const ctl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const value = await Promise.race([

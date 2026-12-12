@@ -3,7 +3,6 @@
 // (battle, listen, daily, leaderboard, play) need the bot in the server.
 import {
   ApplicationIntegrationType,
-  ChannelType,
   InteractionContextType,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -49,15 +48,6 @@ export function commandDefinitions(): RESTPostAPIApplicationCommandsJSONBody[] {
     cmd("play", "Open the battle game in this call", "Open het battle-spel in dit gesprek", SERVER),
     cmd("leaderboard", "This week's leaderboard of this server", "De ranglijst van deze week in deze server", SERVER),
     cmd("daily", "Set up the question of the day", "Stel de vraag van de dag in", SERVER)
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-      .addChannelOption((o) =>
-        o
-          .setName("channel")
-          .setDescription("Channel for the question")
-          .setDescriptionLocalizations({ nl: "Kanaal voor de vraag" })
-          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
-      )
-      .addIntegerOption((o) => o.setName("hour").setDescription("Hour (0-23, Amsterdam time)").setDescriptionLocalizations({ nl: "Uur (0-23)" }).setMinValue(0).setMaxValue(23))
-      .addBooleanOption((o) => o.setName("off").setDescription("Turn it off").setDescriptionLocalizations({ nl: "Zet uit" })),
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   ].map((b) => b.toJSON());
 }

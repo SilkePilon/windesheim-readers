@@ -1,6 +1,6 @@
 // Routes every interaction to its feature. Errors are contained (logged for the admin page)
 // and answered with a friendly message; nothing a handler throws reaches the website process.
-import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, ModalSubmitInteraction } from "discord.js";
+import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 import { RateLimiter } from "../lib/rate-limit";
 import { env } from "../env";
 import { ctxOf, type Ctx } from "./context";
@@ -13,8 +13,8 @@ import { onQuizButton, onQuizModal, startQuiz } from "./handlers/quiz";
 import { onCardsButton, startCards } from "./handlers/flashcards";
 import { onMistakeCards, onReviewButton } from "./handlers/review";
 import { onBattleButton, onBattleCommand, onBattleModal } from "./handlers/battle";
-import { listenFromButton, listenOptions, onListenButton, onListenCommand } from "./handlers/listen";
-import { onDailyButton, onDailyCommand } from "./handlers/daily";
+import { listenFromButton, listenOptions, onListenButton, onListenCommand, onListenJump } from "./handlers/listen";
+import { onDailyButton, onDailyCommand, onDailyModal } from "./handlers/daily";
 import { onHelp, onKm, onLeaderboard, onLesson, onLink, onPlay, onProfile, onUnlink } from "./handlers/misc";
 
 // Per Discord user: commands and button presses (answers included).
@@ -107,12 +107,20 @@ async function modalSubmit(i: ModalSubmitInteraction, ctx: Ctx) {
   const [feature, ...args] = parts;
   if (feature === "quiz") return onQuizModal(i, ctx, args);
   if (feature === "battle") return onBattleModal(i, ctx, args);
+  if (feature === "daily") return onDailyModal(i, ctx, args);
+}
+
+async function selectMenu(i: StringSelectMenuInteraction, ctx: Ctx) {
+  const parts = parseCid(i.customId);
+  if (!parts) return;
+  const [feature, ...args] = parts;
+  if (feature === "listen" && args[0] === "jump") return onListenJump(i, ctx, args);
 }
 
 export async function handleInteraction(i: Interaction) {
   try {
     if (i.isAutocomplete()) return await autocomplete(i);
-    if (!i.isChatInputCommand() && !i.isButton() && !i.isModalSubmit()) return;
+    if (!i.isChatInputCommand() && !i.isButton() && !i.isModalSubmit() && !i.isStringSelectMenu()) return;
     const ctx = ctxOf(i);
     if (!env.rateLimitDisabled) {
       const hit = limiter.hit(i.user.id);
@@ -123,6 +131,7 @@ export async function handleInteraction(i: Interaction) {
     if (i.isChatInputCommand()) return await command(i, ctx);
     if (i.isButton()) return await buttonPress(i, ctx);
     if (i.isModalSubmit()) return await modalSubmit(i, ctx);
+    if (i.isStringSelectMenu()) return await selectMenu(i, ctx);
   } catch (err) {
     const name = i.isChatInputCommand() ? `/${i.commandName}` : "customId" in i ? String((i as { customId: string }).customId).split(":").slice(0, 3).join(":") : i.type;
     recordError(`interaction ${name}`, err);

@@ -555,6 +555,8 @@ export const discordDailyAnswer = sqliteTable(
     day: text("day").notNull(),
     discordUserId: text("discord_user_id").notNull(),
     correct: integer("correct", { mode: "boolean" }).notNull(),
+    /** Index of the option picked, as shown (true/false: 0 = Waar, 1 = Niet waar); null for answers from before this was stored. */
+    choice: integer("choice"),
     at: ts("at").notNull().default(now),
   },
   (t) => [primaryKey({ columns: [t.guildId, t.day, t.discordUserId] })],

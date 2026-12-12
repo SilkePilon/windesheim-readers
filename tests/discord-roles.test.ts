@@ -133,8 +133,8 @@ const emailOf = (who: keyof typeof cookies) => (who === "admin" ? "dr-admin@wind
 const req = (path: string, cookie = "", method = "GET") => app.request(path, { method, headers: { cookie, "x-test-ip": "198.62.200.1" } });
 
 /** GET /start as a student: where it sends the browser and the state cookie it set. */
-async function start(cookie: string, intent: "roles" | "link" = "roles") {
-  const r = await req(`/api/discord/oauth/start?intent=${intent}`, cookie);
+async function start(cookie: string, intent: "roles" | "link" = "roles", from?: "discord") {
+  const r = await req(`/api/discord/oauth/start?intent=${intent}${from ? `&from=${from}` : ""}`, cookie);
   expect(r.status).toBe(302);
   const to = new URL(r.headers.get("location")!);
   const set = r.headers.getSetCookie().find((c) => c.startsWith("wr_doauth="))!;
@@ -237,6 +237,16 @@ describe("oauth state", () => {
     expect(roles.verifyState(roles.signState({ ...p, intent: "admin" as never }), now)).toBeNull();
     expect(roles.verifyState("", now)).toBeNull();
     expect(roles.verifyState("a.b.c", now)).toBeNull();
+  });
+
+  test("state: the mark for a flow that came from Discord is signed along, and only there when set", () => {
+    const marked = { ...p, fromDiscord: true as const };
+    expect(roles.verifyState(roles.signState(marked), now)).toEqual(marked);
+    expect(roles.verifyState(roles.signState(p), now)).toEqual(p);
+    const body = (s: string) => JSON.parse(Buffer.from(s.split(".")[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
+    expect(body(roles.signState(p))).not.toHaveProperty("fromDiscord");
+    // Anything but true reads as unmarked.
+    expect(roles.verifyState(roles.signState({ ...p, fromDiscord: "yes" as never }), now)).toEqual(p);
   });
 });
 
@@ -592,6 +602,22 @@ describe("callback", () => {
     // The same callback again (a captured cookie and code).
     expect((await callback(`code=c0de&state=${s.state}`, `${cookies.dirk}; ${s.cookie}`)).location).toBe(`${connected("expired")}&intent=link`);
     expect(calls.filter((c) => c.path === TOKEN)).toHaveLength(1);
+  });
+
+  test("callback: a flow that came from Discord says so on the result page; one from the profile doesn't", async () => {
+    const s = await start(cookies.cas, "roles", "discord");
+    fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("cas"), "GET /api/v10/users/@me": () => discordUser("4006", "cas_dc"), [`PUT ${PUSH}`]: echo });
+    expect((await callback(`code=c0de&state=${s.state}`, `${cookies.cas}; ${s.cookie}`)).location).toBe(`${connected("ok")}&intent=roles&from=discord&name=cas_dc`);
+    // Cancelled on Discord's screen: still the Discord flow.
+    const t = await start(cookies.cas, "roles", "discord");
+    expect((await callback(`error=access_denied&state=${t.state}`, `${cookies.cas}; ${t.cookie}`)).location).toBe(`${connected("cancelled")}&intent=roles&from=discord`);
+
+    const u = await start(cookies.cas, "roles");
+    fakeDiscord({ [`POST ${TOKEN}`]: () => tokenSet("cas"), "GET /api/v10/users/@me": () => discordUser("4006", "cas_dc"), [`PUT ${PUSH}`]: echo });
+    expect((await callback(`code=c0de&state=${u.state}`, `${cookies.cas}; ${u.cookie}`)).location).toBe(`${connected("ok")}&intent=roles&name=cas_dc`);
+    // Anything else in ?from= is not the mark.
+    const v = await start(cookies.cas, "link", "elsewhere" as never);
+    expect((await callback(`error=access_denied&state=${v.state}`, `${cookies.cas}; ${v.cookie}`)).location).toBe(`${connected("cancelled")}&intent=link`);
   });
 
   test("callback: the account name in the redirect is URL-encoded and capped at 40 characters", async () => {

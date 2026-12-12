@@ -337,7 +337,7 @@ Every surface below replaces its current `card(...)` view. Copy keys are added t
      4. Store the tokens encrypted (`server/lib/crypto.ts`).
      5. Push the metadata.
      6. If this was a new link, send the "Gekoppeld!" DM.
-     7. Redirect to `/discord/connected?status=ok|taken|error`. That page says it worked and that the visitor can go back to Discord.
+     7. Redirect to `/discord/connected?status=ok|taken|error`. That page says it worked and, when the flow started on Discord (`/discord/roles` marks it), that the visitor can go back to Discord.
 - **New table** `discord_oauth` (migration 0014):
 
   | column | notes |

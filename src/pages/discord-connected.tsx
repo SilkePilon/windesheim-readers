@@ -11,7 +11,7 @@ import { connectedName, connectStatus, oauthStartUrl, type ConnectStatus } from 
 import { cn } from "@/lib/utils";
 
 const TILE: Record<ConnectStatus, { icon: LucideIcon; className: string }> = {
-  ok: { icon: Check, className: "bg-success text-white shadow-[0_4px_0_var(--success-shade)]" },
+  ok: { icon: Check, className: "bg-success text-success-foreground shadow-[0_4px_0_var(--success-shade)]" },
   taken: { icon: CircleAlert, className: "bg-danger text-danger-foreground shadow-[0_4px_0_var(--danger-shade)]" },
   error: { icon: CircleAlert, className: "bg-danger text-danger-foreground shadow-[0_4px_0_var(--danger-shade)]" },
   expired: { icon: TimerOff, className: "bg-warning text-warning-foreground shadow-[0_4px_0_var(--warning-shade)]" },
@@ -21,9 +21,10 @@ const TILE: Record<ConnectStatus, { icon: LucideIcon; className: string }> = {
 
 /**
  * /discord/connected?status=ok|taken|cancelled|expired|error|unavailable(&intent=roles|link)
- * (&name=…): where the OAuth callback lands after Discord's consent screen. Public, so a visitor
- * who logged out in between still reads what happened: in the app shell when logged in,
- * standalone otherwise.
+ * (&from=discord)(&name=…): where the OAuth callback lands after Discord's consent screen.
+ * `from=discord`: the flow started on Discord's Linked Roles page, so "go back to Discord" (a
+ * flow from the profile is already in the site's tab). Public, so a visitor who logged out in
+ * between still reads what happened: in the app shell when logged in, standalone otherwise.
  */
 export default function DiscordConnectedPage() {
   const { data: me, isLoading } = useMe();
@@ -45,7 +46,9 @@ function Connected() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
   const status = connectStatus(params.get("status"));
-  const link = params.get("intent") === "link";
+  const intent = params.get("intent");
+  const link = intent === "link";
+  const fromDiscord = params.get("from") === "discord";
   const k = (key: string) => t(`discordConnected.${key}`);
   const toProfile = (variant: "chunky" | "chunky-surface") => (
     <Button asChild variant={variant} size="lg">
@@ -59,7 +62,7 @@ function Connected() {
     return (
       <Result status={status} title={k(link ? "okLinkTitle" : "okTitle")} text={k(link ? "okLink" : "ok")}>
         {name && <p className="mt-1 text-sm font-bold break-words">{t("discordConnected.account", { name })}</p>}
-        <p className="mt-3 rounded-xl bg-muted/60 px-3 py-2 text-sm font-bold text-balance">{k("back")}</p>
+        {fromDiscord && <p className="mt-3 rounded-xl bg-muted/60 px-3 py-2 text-sm font-bold text-balance">{k("back")}</p>}
         <div className="mt-5">{toProfile("chunky")}</div>
       </Result>
     );
@@ -68,11 +71,17 @@ function Connected() {
   return (
     <Result status={status} title={k(`${status}Title`)} text={k(status)}>
       <div className="mt-5 flex flex-wrap justify-center gap-3">
-        {/* The same flow again: linking straight to Discord, roles through their own page. No retry
-            when taken (the other profile has to unlink first) or unavailable (the admin has to act). */}
+        {/* The same flow again: linking, and roles from the profile, straight to Discord (like the
+            profile's buttons); roles from Discord (or an unknown flow) through their own page. No
+            retry when taken (the other profile has to unlink first) or unavailable (the admin has
+            to act). */}
         {retry ? (
           <Button asChild variant="chunky" size="lg">
-            {link ? <a href={oauthStartUrl("link")}>{k("retry")}</a> : <Link to="/discord/roles">{k("retry")}</Link>}
+            {link || (intent === "roles" && !fromDiscord) ? (
+              <a href={oauthStartUrl(link ? "link" : "roles")}>{k("retry")}</a>
+            ) : (
+              <Link to="/discord/roles">{k("retry")}</Link>
+            )}
           </Button>
         ) : null}
         {toProfile(retry ? "chunky-surface" : "chunky")}

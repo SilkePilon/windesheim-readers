@@ -24,8 +24,8 @@ import { discordKeys, meDiscordQuery, oauthStartUrl, type MeDiscord } from "@/li
 /**
  * Profile card for the Discord bot: the linked account with an unlink button, or how to link.
  * With one-click linking set up (OAuth) it also offers "Koppel met Discord", and "Rollen
- * aanzetten" for a linked account without Linked Roles. Hidden when the site has no Discord
- * bot (404) or the bot isn't set up and nothing is linked.
+ * aanzetten" for a linked account without Linked Roles. Hidden until it has loaded, and when the
+ * bot isn't set up and nothing is linked.
  */
 export function DiscordCard() {
   const { t, i18n } = useTranslation();
@@ -40,7 +40,7 @@ export function DiscordCard() {
     setBusy(true);
     try {
       await api.del("/me/discord");
-      qc.setQueryData<MeDiscord | null>(discordKeys.me, (d) => (d ? { ...d, linked: null, roles: false } : d));
+      qc.setQueryData<MeDiscord>(discordKeys.me, (d) => (d ? { ...d, linked: null, roles: false } : d));
       setConfirm(false);
       notify.success(t("profile.discord.unlinked"));
     } catch (e) {

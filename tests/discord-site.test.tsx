@@ -145,7 +145,7 @@ describe("admin discord page", () => {
 });
 
 describe("profile discord card", () => {
-  const card = async (me: MeDiscord | null) => render(<DiscordCard />, await i18nFor("nl"), (qc) => qc.setQueryData(discordKeys.me, me));
+  const card = async (me?: MeDiscord) => render(<DiscordCard />, await i18nFor("nl"), (qc) => me && qc.setQueryData(discordKeys.me, me));
   test("linked: name and unlink", async () => {
     const html = await card({ linked: { discordName: "silke_dc", linkedAt: now }, botOnline: true, invite: null, roles: true, oauthReady: true });
     expect(html).toContain("silke_dc");
@@ -173,8 +173,8 @@ describe("profile discord card", () => {
     expect(await card({ linked, botOnline: true, invite: null, roles: true, oauthReady: true })).not.toContain("Rollen aanzetten");
     expect(await card({ linked, botOnline: true, invite: null, roles: false, oauthReady: false })).not.toContain("Rollen aanzetten");
   });
-  test("hidden without a bot (404) or when the bot isn't set up", async () => {
-    expect(await card(null)).toBe("");
+  test("hidden until it has loaded, and when the bot isn't set up and nothing is linked", async () => {
+    expect(await card()).toBe("");
     expect(await card({ linked: null, botOnline: false, invite: null, roles: false, oauthReady: false })).toBe("");
   });
 });
@@ -205,9 +205,12 @@ describe("discord connected page", () => {
   const page = async (search: string, lng: "nl" | "en" = "nl") =>
     render(<DiscordConnectedPage />, await i18nFor(lng), (qc) => qc.setQueryData(qk.me, null), `/discord/connected${search}`);
   test("/discord/connected renders the ok, taken and error texts", async () => {
-    const roles = await page("?status=ok&intent=roles");
+    const roles = await page("?status=ok&intent=roles&from=discord");
     expect(roles).toContain("Rollen staan aan!");
     expect(roles).toContain("Ga terug naar Discord");
+    // The check sits on the success colour with its own text colour, like every other tile.
+    expect(roles).toContain("bg-success text-success-foreground");
+    expect(roles).not.toContain("text-white");
     const link = await page("?status=ok&intent=link");
     expect(link).toContain("Discord gekoppeld!");
     expect(link).toContain('href="/profile"');
@@ -225,6 +228,13 @@ describe("discord connected page", () => {
       expect(await page(`?status=${s}`, "en")).not.toMatch(/discordConnected\./);
     }
   });
+  test('"go back to Discord" only after a flow that came from Discord', async () => {
+    expect(await page("?status=ok&intent=roles&from=discord", "en")).toContain("Head back to Discord");
+    // Started on the profile page: the same tab, there is nothing to go back to.
+    expect(await page("?status=ok&intent=roles")).not.toContain("Ga terug naar Discord");
+    expect(await page("?status=ok&intent=link")).not.toContain("Ga terug naar Discord");
+    expect(await page("?status=ok&intent=link", "en")).not.toContain("Head back to Discord");
+  });
   test("the success page names the linked Discord account, as text", async () => {
     expect(await page("?status=ok&intent=link&name=Anna+D")).toContain("Gekoppeld met Anna D");
     expect(await page("?status=ok&intent=roles&name=Anna", "en")).toContain("Linked to Anna");
@@ -241,7 +251,12 @@ describe("discord connected page", () => {
     expect(link).toContain('href="/api/discord/oauth/start?intent=link"');
     expect(link).not.toContain('href="/discord/roles"');
     expect(await page("?status=cancelled&intent=link")).toContain('href="/api/discord/oauth/start?intent=link"');
-    expect(await page("?status=expired&intent=roles")).toContain('href="/discord/roles"');
+    // Roles from Discord: through the Linked Roles page again, which marks the flow as from Discord.
+    expect(await page("?status=expired&intent=roles&from=discord")).toContain('href="/discord/roles"');
+    // Roles from the profile: like the profile's button, so the result page doesn't say "go back to Discord".
+    const profile = await page("?status=expired&intent=roles");
+    expect(profile).toContain('href="/api/discord/oauth/start?intent=roles"');
+    expect(profile).not.toContain('href="/discord/roles"');
   });
   test("unavailable: one-click linking isn't set up yet, nothing to retry", async () => {
     const html = await page("?status=unavailable&intent=link");
@@ -270,7 +285,8 @@ describe("discord roles page", () => {
       (qc) => qc.setQueryData(discordKeys.me, { linked: null, botOnline: true, invite: null, roles: false, oauthReady: true }),
       "/discord/roles",
     );
-    expect(html).toContain('href="/api/discord/oauth/start?intent=roles"');
+    // Discord opens this page: the flow is marked, so the result page says to go back there.
+    expect(html).toContain('href="/api/discord/oauth/start?intent=roles&amp;from=discord"');
     expect(html).not.toMatch(/discordRoles\./);
   });
 });
@@ -312,5 +328,13 @@ describe("discord helpers", () => {
       expect(loginReturnPath(null, q(`from=${encodeURIComponent(bad)}`))).toBe("/");
     }
     expect(loginReturnPath(null, q(""))).toBe("/");
+    // Never a raw API URL, nor the OAuth result page (the server's /start refuses those too).
+    for (const bad of ["/api/me/discord", "/api", "/api?x=1", "/api/discord/oauth/start?intent=roles", "/discord/connected?status=ok&intent=roles", "/discord/connected"]) {
+      expect(loginReturnPath(null, q(`from=${encodeURIComponent(bad)}`))).toBe("/");
+      expect(returnPath({ from: bad })).toBe("/");
+    }
+    // Pages that only start the same way are fine.
+    expect(loginReturnPath(null, q("from=%2Fapiary"))).toBe("/apiary");
+    expect(loginReturnPath(null, q("from=%2Fdiscord%2Froles"))).toBe("/discord/roles");
   });
 });

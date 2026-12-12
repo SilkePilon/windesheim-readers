@@ -7,7 +7,7 @@ import { env } from "../../env";
 import { getDiscordConfig } from "../config";
 
 export const SCOPES = "identify role_connections.write";
-/** Signed state (state, site user, intent), only sent to the OAuth routes. */
+/** Signed state (state, site user, intent, from Discord), only sent to the OAuth routes. */
 export const STATE_COOKIE = "wr_doauth";
 export const STATE_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 10_000;
@@ -20,6 +20,8 @@ export interface OAuthState {
   intent: OAuthIntent;
   /** Expiry, ms. */
   exp: number;
+  /** Started from Discord (its Linked Roles page), not the profile: the result page says to go back there. */
+  fromDiscord?: true;
 }
 
 const site = () => env.appUrl.replace(/\/+$/, "");
@@ -35,7 +37,7 @@ const mac = (body: string) => {
 
 /** The cookie value: base64url(JSON) "." base64url(HMAC-SHA256). */
 export function signState(p: OAuthState): string {
-  const body = Buffer.from(JSON.stringify({ state: p.state, userId: p.userId, intent: p.intent, exp: p.exp })).toString("base64url");
+  const body = Buffer.from(JSON.stringify({ state: p.state, userId: p.userId, intent: p.intent, exp: p.exp, ...(p.fromDiscord === true && { fromDiscord: true }) })).toString("base64url");
   return `${body}.${mac(body).toString("base64url")}`;
 }
 
@@ -56,7 +58,7 @@ export function verifyState(raw: string, now = Date.now()): OAuthState | null {
   }
   if (!p || typeof p.state !== "string" || typeof p.userId !== "string" || typeof p.exp !== "number") return null;
   if ((p.intent !== "roles" && p.intent !== "link") || p.exp < now) return null;
-  return { state: p.state, userId: p.userId, intent: p.intent, exp: p.exp };
+  return { state: p.state, userId: p.userId, intent: p.intent, exp: p.exp, ...(p.fromDiscord === true && { fromDiscord: true as const }) };
 }
 
 /** The `state` Discord sends back against the cookie's, in constant time. */

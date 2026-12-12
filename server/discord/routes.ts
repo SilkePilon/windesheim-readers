@@ -13,7 +13,7 @@ import { RateLimiter } from "../lib/rate-limit";
 import { clientIp } from "../lib/client-ip";
 import { endRoom, siteParticipant, startRoom } from "../live/battle";
 import { COUNT_MAX, COUNT_MIN, DISCORD_DEFAULT_SECONDS, QUESTION_SECONDS, type BattleSettings } from "../../shared/battle";
-import { isAppPath } from "../../shared/app-path";
+import { isReturnPath } from "../../shared/app-path";
 import { discordConfigPublic, getDiscordConfig, updateDiscordConfig } from "./config";
 import { botStatus, inviteUrl, restartBot, stopBot } from "./bot";
 import { getClient } from "./client";
@@ -322,10 +322,14 @@ type ConnectedStatus = "ok" | "taken" | "error" | "cancelled" | "expired" | "una
 const NAME_MAX = 40;
 const urlName = (s: string) => Array.from(s).slice(0, NAME_MAX).join("");
 
-/** The result page. `intent` once the state checked out, `name` (URL-encoded) of the linked account. */
-function connectedPage(status: ConnectedStatus, o: { intent?: OAuthIntent; name?: string } = {}) {
+/**
+ * The result page. `intent` once the state checked out, `from=discord` when the flow started on
+ * Discord's Linked Roles page, `name` (URL-encoded) of the linked account.
+ */
+function connectedPage(status: ConnectedStatus, o: { intent?: OAuthIntent; fromDiscord?: boolean; name?: string } = {}) {
   const q = new URLSearchParams({ status });
   if (o.intent) q.set("intent", o.intent);
+  if (o.fromDiscord) q.set("from", "discord");
   const name = o.name && urlName(o.name);
   if (name) q.set("name", name);
   return `/discord/connected?${q}`;
@@ -337,8 +341,9 @@ function startedFrom(referer: string | undefined, intent: OAuthIntent) {
   try {
     const u = new URL(referer ?? "");
     const path = `${u.pathname}${u.search}`;
-    // Not an API URL, nor the result page: trying again from there starts at the flow's own page.
-    if (u.origin === new URL(env.appUrl).origin && isAppPath(path) && !path.startsWith("/api/") && !path.startsWith("/discord/connected")) return path;
+    // Not an API URL, nor the result page (the login page checks the same): trying again from
+    // there starts at the flow's own page.
+    if (u.origin === new URL(env.appUrl).origin && isReturnPath(path)) return path;
   } catch {
     // No referer, or not a URL.
   }
@@ -351,7 +356,7 @@ async function callbackTarget(c: Context, rawState: string | undefined) {
   const signed = rawState ? verifyState(rawState) : null;
   // Ours, not expired and the one Discord sent back: from here on every page knows the flow.
   const state = signed && sameState(q.state ?? "", signed.state) ? signed : null;
-  const page = (status: ConnectedStatus, name?: string) => connectedPage(status, { intent: state?.intent, name });
+  const page = (status: ConnectedStatus, name?: string) => connectedPage(status, { intent: state?.intent, fromDiscord: state?.fromDiscord, name });
   if (q.error) return page(q.error === "access_denied" ? "cancelled" : "error");
   // Started in another browser, more than 10 minutes ago, not by us, or used before: start again.
   if (!state || !claimState(state)) return page("expired");
@@ -376,12 +381,14 @@ export const discordOAuth = new Hono<AppEnv>()
    */
   .get("/start", async (c) => {
     const intent: OAuthIntent = c.req.query("intent") === "link" ? "link" : "roles";
+    // The Linked Roles page Discord opens marks its flow (?from=discord); the profile's buttons don't.
+    const fromDiscord = c.req.query("from") === "discord";
     const clientId = getDiscordConfig().clientId;
-    if (!clientId || !oauthReady()) return c.redirect(connectedPage("unavailable", { intent }), 302);
+    if (!clientId || !oauthReady()) return c.redirect(connectedPage("unavailable", { intent, fromDiscord }), 302);
     const user = await userFromHeaders(c.req.raw.headers);
     if (!user) return c.redirect(`/login?${new URLSearchParams({ from: startedFrom(c.req.header("referer"), intent) })}`, 302);
     const state = newState();
-    const value = signState({ state, userId: user.id, intent, exp: Date.now() + STATE_TTL_MS });
+    const value = signState({ state, userId: user.id, intent, exp: Date.now() + STATE_TTL_MS, ...(fromDiscord && { fromDiscord }) });
     setCookie(c, STATE_COOKIE, value, { ...stateCookie, maxAge: STATE_TTL_MS / 1000 });
     return c.redirect(authorizeUrl(clientId, state), 302);
   })

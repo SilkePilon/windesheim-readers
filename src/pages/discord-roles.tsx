@@ -24,8 +24,9 @@ export default function DiscordRolesPage() {
   useEffect(() => {
     if (!ready || sent.current) return;
     sent.current = true;
-    // replace: Back from Discord's screen doesn't land here and bounce straight back.
-    window.location.replace(oauthStartUrl("roles"));
+    // replace: Back from Discord's screen doesn't land here and bounce straight back. Marked as
+    // from Discord: the result page says to go back there.
+    window.location.replace(oauthStartUrl("roles", "discord"));
   }, [ready]);
 
   return (
@@ -46,7 +47,7 @@ export default function DiscordRolesPage() {
           <p className="mt-2 text-sm font-semibold text-balance text-muted-foreground">{t("discordRoles.redirectingHint")}</p>
           {/* In case the browser doesn't go by itself. */}
           <Button asChild variant="chunky" size="lg" className="mt-5">
-            <a href={oauthStartUrl("roles")}>
+            <a href={oauthStartUrl("roles", "discord")}>
               {t("discordRoles.continue")} <ArrowRight />
             </a>
           </Button>

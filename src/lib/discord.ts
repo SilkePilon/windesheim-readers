@@ -1,7 +1,7 @@
 // Client types and helpers for the Discord bot: the admin control panel (/api/admin/discord),
 // account linking (/api/discord/link, one click via /api/discord/oauth), Linked Roles and the
 // profile card (/api/me/discord). Shapes mirror server/discord/routes.ts.
-import { api, ApiError } from "./api";
+import { api } from "./api";
 
 export type BotState = "off" | "starting" | "online" | "reconnecting" | "error";
 /** Codes `status.error` can carry (server/discord/bot.ts). */
@@ -128,23 +128,23 @@ export const discordKeys = {
   link: (code: string) => ["discord", "link", code] as const,
 };
 
-/** The profile card and the Linked Roles page. null: the site has no Discord bot (404). */
+/**
+ * The profile card and the Linked Roles page. Always served (also before the bot is set up: then
+ * nothing is linked, the bot is offline and there is no invite).
+ */
 export const meDiscordQuery = {
   queryKey: discordKeys.me,
-  queryFn: async () => {
-    try {
-      return await api.get<MeDiscord>("/me/discord");
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return null;
-      throw e;
-    }
-  },
+  queryFn: () => api.get<MeDiscord>("/me/discord"),
   retry: false,
   staleTime: 60_000,
 };
 
-/** A page load, not a fetch: the server sends the browser on to Discord's consent screen. */
-export const oauthStartUrl = (intent: "roles" | "link") => `/api/discord/oauth/start?intent=${intent}`;
+/**
+ * A page load, not a fetch: the server sends the browser on to Discord's consent screen.
+ * `from: "discord"` marks a flow Discord started (its Linked Roles page): the result page then
+ * says to go back to Discord.
+ */
+export const oauthStartUrl = (intent: "roles" | "link", from?: "discord") => `/api/discord/oauth/start?intent=${intent}${from ? `&from=${from}` : ""}`;
 
 /**
  * Where the OAuth callback (or /start, when one-click linking isn't set up) lands:

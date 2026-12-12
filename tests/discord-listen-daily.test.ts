@@ -132,6 +132,20 @@ describe("listening panel", () => {
     // The biggest leftover gets the extra point, not the first option.
     expect(dailyPercents([1, 2, 4])).toEqual([14, 29, 57]);
     expect(dailyPercents([0, 7, 0])).toEqual([0, 100, 0]);
+    // Answers on no option (old wrong multiple-choice ones) keep their share hidden: the right
+    // option shows what "8 van 12 goed" says, not 100%.
+    expect(dailyPercents([8, 0, 0, 0], 12)).toEqual([67, 0, 0, 0]);
+    expect(dailyPercents([0, 0], 3)).toEqual([0, 0]);
+    for (let total = 1; total <= 30; total++) {
+      for (let a = 0; a <= total; a++) {
+        for (let hidden = 0; a + hidden <= total; hidden++) {
+          const shares = dailyPercents([a, total - a - hidden], total);
+          const rest = 100 - shares[0]! - shares[1]!;
+          expect(rest).toBeGreaterThanOrEqual(Math.floor((hidden * 100) / total));
+          expect(rest).toBeLessThanOrEqual(Math.ceil((hidden * 100) / total));
+        }
+      }
+    }
     for (let total = 1; total <= 40; total++) {
       for (let a = 0; a <= total; a++) {
         for (let b = 0; a + b <= total; b++) {
@@ -210,12 +224,17 @@ describe("daily posts and answers from before v1.5", () => {
   const answer = (day: string, rows: [boolean, number | null][]) =>
     db.insert(schema.discordDailyAnswer).values(rows.map(([correct, choice], k) => ({ guildId: G, day, discordUserId: `${day}-${k}`, correct, choice }))).run();
 
-  test("answers without a choice count: right ones on the right option, wrong true/false ones on the other", () => {
-    // Multiple choice, C is right: three old right answers, two old wrong ones (left out of the shares), two new ones.
+  test("answers without a choice count: right ones on the right option, wrong true/false ones on the other", async () => {
+    // Multiple choice, C is right: three old right answers, two old wrong ones (on no option), two new ones.
     const mc = post("2026-12-01", "dl-mc", { closed: true });
     answer("2026-12-01", [[true, null], [true, null], [true, null], [false, null], [false, null], [false, 0], [true, 2]]);
     expect(mc().counts).toEqual([1, 0, 4, 0]);
     expect([mc().total, mc().correct]).toEqual([7, 4]);
+    // The shares are of all seven answers: C has 4 of 7 (57%, as "4 van 7 goed" says); the two old wrong ones keep their 29% hidden.
+    expect(dailyPercents(mc().counts, mc().total)).toEqual([14, 0, 57, 0]);
+    const alt = (await dailyView(mc(), "nl")).scene!.alt;
+    expect(alt).toContain("57%");
+    expect(alt).not.toContain("80%");
     // True/false shows [Waar, Niet waar]. Waar is right: two old right, three old wrong, one new wrong.
     const yes = post("2026-12-02", "dl-tf-true", { closed: true });
     answer("2026-12-02", [[true, null], [true, null], [false, null], [false, null], [false, null], [false, 1]]);

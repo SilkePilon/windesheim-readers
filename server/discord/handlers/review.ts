@@ -4,6 +4,7 @@
 import type { ButtonInteraction } from "discord.js";
 import { SessionStore, type Ctx } from "../context";
 import { emo } from "../emoji";
+import { guestId } from "../identity";
 import { answerLabel, battleReviews, MistakeDeck, reviewBlocks, reviews, type Mistake } from "../review";
 import { cardScene } from "../scenes";
 import { ButtonStyle, button, cid, cmd, note, quoteBlock, row, sceneEdit, sceneMessage, type SceneMessage } from "../ui";
@@ -26,7 +27,10 @@ export async function onReviewButton(i: ButtonInteraction, ctx: Ctx, args: strin
   let title: string;
   let items: Mistake[];
   if (kind === "b") {
-    const r = id ? battleReviews.get(id, ctx.me.participant.id) : null;
+    let r = id ? battleReviews.get(id, ctx.me.participant.id) : null;
+    // Someone who linked their account during or after the battle played it as a guest.
+    const guest = guestId(ctx.me.discordId);
+    if (r && !r.played && ctx.me.participant.id !== guest) r = battleReviews.get(id!, guest) ?? r;
     if (!r) return i.reply(note("timer", c.review.expired(cmd("quiz")), { ephemeral: true }));
     if (!r.played) return i.reply(note("players", c.review.notPlayed, { ephemeral: true }));
     ({ title, items } = r);

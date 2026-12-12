@@ -300,6 +300,20 @@ describe("review", () => {
     expect(String(gone.last().content)).toContain("niet meer beschikbaar");
   });
 
+  test("a player who linked their account after the battle still finds the mistakes they made as a guest", async () => {
+    battleReviews.reveal("TQB3", "Les", { index: 0, ...mcq }, { "discord:7020": { answer: 0, correct: false } }, ["discord:7020"]);
+    const linked = ctxFor("7020", "u-7020", "Linked");
+    const review = fake("wr:review:b:TQB3");
+    await onReviewButton(review.i, linked as never, ["b", "TQB3"]);
+    const all = texts(review.last()).join("\n\n");
+    expect(all).toContain("Je fouten");
+    expect(all).toContain("Psychologie");
+    // Someone else who is linked and didn't play still gets "Je speelde niet mee".
+    const other = fake("wr:review:b:TQB3");
+    await onReviewButton(other.i, ctxFor("7021", "u-7021", "Other") as never, ["b", "TQB3"]);
+    expect(String(other.last().content)).toContain("Je speelde niet mee");
+  });
+
   test("a true/false battle mistake shows in the viewer's own language, in the review and on the card", async () => {
     battleReviews.reveal("TQB2", "Les", { prompt: "Zon is een ster", type: "tf", answer: true, explanation: "" }, { u3: { answer: false, correct: false } }, ["u3"]);
     const en = { ...ctxFor("7004", null, "U3"), loc: "en" as const, c: copy("en") };

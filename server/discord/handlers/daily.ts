@@ -72,17 +72,21 @@ export function rightAnswerText(data: DailyData, c: Copy) {
 }
 
 /**
- * Share per option, 0-100, adding up to 100 (all zero when nobody answered): each option gets its
- * share rounded down, and the points left go to the biggest leftovers (largest remainder).
+ * Share per option, 0-100, of all `total` answers (all zero when nobody answered). Answers on no
+ * option (old wrong multiple-choice ones, see viewOf) keep their share hidden, so the shown
+ * shares and the hidden one add up to 100 and the right option shows what "x van y goed" says.
+ * Each share is rounded down, and the points left go to the biggest leftovers (largest remainder).
  */
-export function dailyPercents(counts: number[]) {
-  const total = counts.reduce((a, n) => a + n, 0);
-  if (!total) return counts.map(() => 0);
-  const shares = counts.map((n) => Math.floor((n * 100) / total));
+export function dailyPercents(counts: number[], total = counts.reduce((a, n) => a + n, 0)) {
+  const known = counts.reduce((a, n) => a + n, 0);
+  const all = [...counts, Math.max(0, total - known)];
+  const sum = known + all.at(-1)!;
+  if (!sum) return counts.map(() => 0);
+  const shares = all.map((n) => Math.floor((n * 100) / sum));
   const left = 100 - shares.reduce((a, n) => a + n, 0);
-  const byLeftover = counts.map((n, i) => ({ i, rest: (n * 100) % total })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+  const byLeftover = all.map((n, i) => ({ i, rest: (n * 100) % sum })).sort((a, b) => b.rest - a.rest || a.i - b.i);
   for (const { i } of byLeftover.slice(0, left)) shares[i]!++;
-  return shares;
+  return shares.slice(0, counts.length);
 }
 
 const dateChip = (day: string, loc: Loc) => new Date(`${day}T12:00:00Z`).toLocaleDateString(loc === "nl" ? "nl-NL" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -116,7 +120,7 @@ export async function dailyScene(v: DailyViewData, loc: Loc): Promise<Scene> {
   const chips = chipsOf(v, loc);
   if (v.closed) {
     return revealScene(
-      { theme: "daily", title: c.daily.title, chips, prompt: v.prompt, options: o.options, shapes: o.shapes, correct: [o.right], percents: dailyPercents(v.counts), summary: v.total ? c.daily.score(v.correct, v.total) : c.daily.nobody },
+      { theme: "daily", title: c.daily.title, chips, prompt: v.prompt, options: o.options, shapes: o.shapes, correct: [o.right], percents: dailyPercents(v.counts, v.total), summary: v.total ? c.daily.score(v.correct, v.total) : c.daily.nobody },
       loc,
     );
   }
@@ -146,7 +150,7 @@ export function viewOf(d: Daily): DailyViewData | null {
   const counts = Array.from({ length: nOptions }, () => 0);
   for (const r of rows) {
     // Answers from before v1.5 have no choice: a right one picked the right option and a wrong
-    // true/false one the other; a wrong multiple-choice one is left out of the shares.
+    // true/false one the other; a wrong multiple-choice one is on no option (its share stays hidden).
     const at = r.choice ?? (r.correct ? right : q.data.type === "tf" ? 1 - right : null);
     if (at !== null && at >= 0 && at < nOptions) counts[at]! += r.n;
   }

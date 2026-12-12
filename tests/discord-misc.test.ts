@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { db, runMigrations, schema } from "../server/db";
 
 runMigrations();
@@ -6,12 +6,18 @@ runMigrations();
 const realFetch = globalThis.fetch;
 globalThis.fetch = (() => Promise.reject(new Error("offline"))) as never;
 afterAll(() => void (globalThis.fetch = realFetch));
+// People can be made to fail, to test the confirmation fallback.
+const realAvatars = await import("../server/discord/avatars");
+let peopleFails = false;
+const realPeople = realAvatars.people;
+mock.module("../server/discord/avatars", () => ({ ...realAvatars, people: (...a: Parameters<typeof realPeople>) => (peopleFails ? Promise.reject(new Error("boom")) : realPeople(...a)) }));
 const misc = await import("../server/discord/handlers/misc");
 const { copy } = await import("../server/discord/i18n");
 const { setCommandIds } = await import("../server/discord/ui");
 const { syncBanner } = await import("../server/discord/bot");
 const { commandDefinitions } = await import("../server/discord/commands");
 const { createLinkCode, confirmLinkCode } = await import("../server/discord/identity");
+const { setClient } = await import("../server/discord/client");
 const { getSync } = await import("../server/discord/config");
 
 type Payload = { components?: { toJSON(): unknown }[]; files?: { name?: string; description?: string }[]; content?: string };
@@ -19,6 +25,8 @@ type Payload = { components?: { toJSON(): unknown }[]; files?: { name?: string; 
 /** A fake interaction that records every message the handler sends. */
 function fake(user: { id: string; username: string }, options: Record<string, unknown> = {}) {
   const sent: Payload[] = [];
+  const calls: string[] = [];
+  const defers: unknown[] = [];
   const rec = async (p: Payload) => void sent.push(p);
   const i = {
     user: { ...user, globalName: null },
@@ -26,11 +34,11 @@ function fake(user: { id: string; username: string }, options: Record<string, un
     deferred: false,
     replied: false,
     options: { getUser: () => null, getString: (k: string) => (options[k] as string) ?? null },
-    reply: rec,
-    deferReply: async () => {},
-    editReply: rec,
+    reply: async (p: Payload) => (calls.push("reply"), rec(p)),
+    deferReply: async (o: unknown) => void (calls.push("defer"), defers.push(o)),
+    editReply: async (p: Payload) => (calls.push("edit"), rec(p)),
   };
-  return { i: i as never, sent };
+  return { i: i as never, sent, calls, defers };
 }
 
 const ctxFor = (discordId: string, userId: string | null, name: string) => ({
@@ -175,5 +183,68 @@ describe("discord misc surfaces", () => {
     expect(calls.length).toBe(1);
     expect(calls[0]!.subarray(1, 4).toString()).toBe("PNG");
     expect(typeof getSync("banner")).toBe("string");
+  });
+
+  test("lesson, kennismeting and help acknowledge before rendering, with the same visibility", async () => {
+    const anna = ctxFor("9001", "m-anna", "Anna");
+    const ls = fake({ id: "9001", username: "anna" }, { lesson: "ml" });
+    await misc.onLesson(ls.i, anna);
+    expect(ls.calls).toEqual(["defer", "edit"]);
+    expect(ls.defers[0]).toBeUndefined();
+    expectPicture(ls.sent.at(-1)!);
+
+    const km = fake({ id: "9001", username: "anna" });
+    await misc.onKm(km.i, anna);
+    expect(km.calls).toEqual(["defer", "edit"]);
+    expect(km.defers[0]).toEqual({ ephemeral: true });
+    expectPicture(km.sent.at(-1)!);
+
+    const hp = fake({ id: "9001", username: "anna" });
+    await misc.onHelp(hp.i, anna);
+    expect(hp.calls).toEqual(["defer", "edit"]);
+    expect(hp.defers[0]).toEqual({ ephemeral: true });
+    expectPicture(hp.sent.at(-1)!);
+  });
+
+  test("help renders its banner once per language", async () => {
+    const png = async (loc: "nl" | "en") => {
+      const f = fake({ id: "9001", username: "anna" });
+      await misc.onHelp(f.i, { ...ctxFor("9001", "m-anna", "Anna"), loc, c: copy(loc) });
+      return (f.sent.at(-1)!.files![0] as unknown as { attachment: Buffer }).attachment;
+    };
+    const nl1 = await png("nl");
+    expect(await png("nl")).toBe(nl1);
+    expect(await png("en")).not.toBe(nl1);
+  });
+
+  test("a link is confirmed even when the picture fails, and the OAuth path DMs", async () => {
+    peopleFails = true;
+    try {
+      // A pending /link reply is edited with a plain text confirmation.
+      const pending = fake({ id: "8101", username: "p" });
+      await misc.onLink(pending.i, ctxFor("8101", null, "p"));
+      const row = db.select().from(schema.discordLinkCode).all().find((r) => r.discordUserId === "8101")!;
+      await misc.announceLinked(row.code, "8101", "Pia", "nl");
+      const edited = pending.sent.at(-1)!;
+      expect(pending.calls.at(-1)).toBe("edit");
+      expect(JSON.stringify(edited.components?.map((c) => c.toJSON()) ?? edited.content)).toContain("Pia");
+      expect(edited.files ?? []).toEqual([]);
+
+      // Nothing pending (or OAuth, no code): a DM, also as text.
+      const dms: Payload[] = [];
+      setClient({ users: { fetch: async () => ({ send: async (p: Payload) => void dms.push(p) }) } } as never);
+      await misc.announceLinked(null, "8102", "Quinn", "nl");
+      expect(dms.length).toBe(1);
+      expect(JSON.stringify(dms[0]!.components?.map((c) => c.toJSON()) ?? dms[0]!.content)).toContain("Quinn");
+
+      // And with a working picture the OAuth path still DMs the picture.
+      peopleFails = false;
+      await misc.announceLinked(null, "8103", "Rik", "nl");
+      expect(dms.length).toBe(2);
+      expect(dms[1]!.files?.length).toBe(1);
+    } finally {
+      peopleFails = false;
+      setClient(null);
+    }
   });
 });

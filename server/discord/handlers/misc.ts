@@ -14,6 +14,7 @@ import { copy, type Loc } from "../i18n";
 import { logEvent, recordError } from "../events";
 import { people } from "../avatars";
 import { emo } from "../emoji";
+import type { Scene } from "../scenes";
 import { bannerScene, kmScene, leaderboardScene, lessonScene, linkedScene, profileScene } from "../scenes";
 import { ButtonStyle, button, cid, clip, cmd, line, linkButton, md, note, row, sceneEdit, sceneMessage, siteUrl } from "../ui";
 
@@ -38,20 +39,24 @@ const dayMonth = (d: Date, loc: Loc, weekday = false) =>
 const pendingLinks = new Map<string, { i: ChatInputCommandInteraction | ButtonInteraction; loc: Loc; at: number }>();
 const REPLY_EDITABLE_MS = 14 * 60_000;
 
+const linkedRows = (c: ReturnType<typeof copy>) => [
+  row(
+    button(cid("quiz", "start"), c.link.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }),
+    button(cid("cards", "start", "-"), c.link.cards, ButtonStyle.Secondary, { emoji: emo.btn("flip") }),
+    linkButton(siteUrl("/profile"), c.link.profile),
+  ),
+];
+
+/** The "linked!" picture; plain text when the picture can't be made, so a link is always confirmed. */
 async function linkedMessage(loc: Loc, discordUserId: string, name: string) {
   const c = copy(loc);
-  const [person] = await people([{ id: `discord:${discordUserId}`, name }]);
-  const scene = await linkedScene({ person: person!, site: SITE_NAME }, loc);
-  return {
-    scene,
-    rows: [
-      row(
-        button(cid("quiz", "start"), c.link.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }),
-        button(cid("cards", "start", "-"), c.link.cards, ButtonStyle.Secondary, { emoji: emo.btn("flip") }),
-        linkButton(siteUrl("/profile"), c.link.profile),
-      ),
-    ],
-  };
+  try {
+    const [person] = await people([{ id: `discord:${discordUserId}`, name }]);
+    return { scene: await linkedScene({ person: person!, site: SITE_NAME }, loc), rows: linkedRows(c) };
+  } catch (err) {
+    recordError("link confirm picture", err);
+    return { scene: null, blocks: [`${emo.txt("correct")} ${c.link.linked(md(name))}`], rows: linkedRows(c) };
+  }
 }
 
 /** Called by the site once a link is made: confirm it in Discord too. No code (OAuth): a DM. */
@@ -60,13 +65,7 @@ export async function announceLinked(rawCode: string | null, discordUserId: stri
   const pending = code === null ? undefined : pendingLinks.get(code);
   if (code !== null) pendingLinks.delete(code);
   const loc = siteLocale ?? pending?.loc ?? "nl";
-  let message: Awaited<ReturnType<typeof linkedMessage>>;
-  try {
-    message = await linkedMessage(loc, discordUserId, name);
-  } catch (err) {
-    recordError("link confirm picture", err);
-    return;
-  }
+  const message = await linkedMessage(loc, discordUserId, name);
   if (pending && Date.now() - pending.at < REPLY_EDITABLE_MS && pending.i.user.id === discordUserId) {
     try {
       await pending.i.editReply(sceneEdit(message));
@@ -240,8 +239,9 @@ export async function onLeaderboard(i: ChatInputCommandInteraction | ButtonInter
 
 export async function onKm(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
+  await i.deferReply({ ephemeral: true });
   const view = await kmView({ id: ctx.me.userId ?? "discord-guest", role: ctx.me.isAdmin ? "admin" : "user" });
-  if (!view.km) return say(i, "target", c.km.none);
+  if (!view.km) return i.editReply({ content: `${emo.txt("target")} ${c.km.none}` });
   const linked = !!ctx.me.userId;
   const readers = view.readers.map((r) => {
     const cells = view.cells.filter((x) => x.readerId === r.readerId);
@@ -258,15 +258,12 @@ export async function onKm(i: ChatInputCommandInteraction, ctx: Ctx) {
     const weak = view.weak.cells.slice(0, 6);
     blocks.push(`**${c.km.weak}**\n${weak.length ? weak.map((w) => `• ${md(w.label)}`).join("\n") : c.km.noWeak}`);
   } else blocks.push(`${emo.txt("link")} ${c.km.guest(cmd("link"))}`);
-  return i.reply(
-    sceneMessage(
-      {
-        scene,
-        blocks,
-        rows: [row(button(cid("quiz", "start"), c.lesson.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }), linkButton(siteUrl("/km"), c.km.practise))],
-      },
-      { ephemeral: true },
-    ),
+  return i.editReply(
+    sceneEdit({
+      scene,
+      blocks,
+      rows: [row(button(cid("quiz", "start"), c.lesson.quiz, ButtonStyle.Primary, { emoji: emo.btn("brain") }), linkButton(siteUrl("/km"), c.km.practise))],
+    }),
   );
 }
 
@@ -277,6 +274,7 @@ export async function onLesson(i: ChatInputCommandInteraction, ctx: Ctx) {
   const id = i.options.getString("lesson", true);
   const scoped = scopedLesson(ctx.guildId, id);
   if (!scoped) return say(i, "lesson", c.common.lessonNotFound);
+  await i.deferReply();
   const lesson = db.select().from(schema.lesson).where(eq(schema.lesson.id, id)).get()!;
   const terms = db.select({ n: count() }).from(schema.term).where(eq(schema.term.lessonId, id)).get()?.n ?? 0;
   const audio = db.select({ chapters: schema.lessonAudio.chapters }).from(schema.lessonAudio).where(eq(schema.lessonAudio.lessonId, id)).get();
@@ -289,8 +287,8 @@ export async function onLesson(i: ChatInputCommandInteraction, ctx: Ctx) {
   ];
   if (ctx.guildId && hasAudio) buttons.push(button(cid("listen", "start", `l:${id}`), c.lesson.listen, ButtonStyle.Secondary, { emoji: emo.btn("play") }));
   buttons.push(linkButton(siteUrl(`/lesson/${id}`), c.common.openSite));
-  return i.reply(
-    sceneMessage({
+  return i.editReply(
+    sceneEdit({
       scene,
       blocks: points.length ? [`**${c.lesson.keyPoints}**\n${points.map((p) => `• ${md(clip(p, 240))}`).join("\n")}`] : [],
       rows: [row(...buttons)],
@@ -300,22 +298,32 @@ export async function onLesson(i: ChatInputCommandInteraction, ctx: Ctx) {
 
 // ---------- help & play ----------
 
+/** The same banner every time: rendered once per language. */
+const banners = new Map<Loc, Promise<Scene>>();
+function helpBanner(loc: Loc) {
+  let b = banners.get(loc);
+  if (!b) {
+    b = bannerScene({ width: 1200, height: 424 }, loc);
+    banners.set(loc, b);
+    b.catch(() => banners.delete(loc));
+  }
+  return b;
+}
+
 export async function onHelp(i: ChatInputCommandInteraction, ctx: Ctx) {
   const { c } = ctx;
-  const scene = await bannerScene({ width: 1200, height: 424 }, ctx.loc);
+  await i.deferReply({ ephemeral: true });
+  const scene = await helpBanner(ctx.loc);
   const sections = c.help.groups.map((title, g) => {
     const lines = c.help.commands.filter(([group]) => group === g).map(([, name, icon, what]) => `${emo.txt(icon)} ${cmd(name)} · ${what}`);
     return `**${title}**\n${lines.join("\n")}`;
   });
-  return i.reply(
-    sceneMessage(
-      {
-        scene,
-        blocks: [line(c.help.intro), sections.join("\n\n")],
-        rows: [row(button(cid("link", "start"), c.link.title, ButtonStyle.Primary, { emoji: emo.btn("join") }), linkButton(siteUrl("/"), c.common.openSite))],
-      },
-      { ephemeral: true },
-    ),
+  return i.editReply(
+    sceneEdit({
+      scene,
+      blocks: [line(c.help.intro), sections.join("\n\n")],
+      rows: [row(button(cid("link", "start"), c.link.title, ButtonStyle.Primary, { emoji: emo.btn("join") }), linkButton(siteUrl("/"), c.common.openSite))],
+    }),
   );
 }
 

@@ -116,6 +116,7 @@ const nl = {
     quiz: "Start een quiz",
     cards: "Flashcards",
     profile: "Naar je profiel",
+    linked: (name: string) => `Gekoppeld aan **${name}**. Je quizzen, flashcards en battles tellen nu mee voor je XP, streak en badges.`,
   },
   // Filled in by the redesign.
   roles: {},
@@ -398,6 +399,7 @@ const en: Copy = {
     quiz: "Start a quiz",
     cards: "Flashcards",
     profile: "Your profile",
+    linked: (name) => `Linked to **${name}**. Your quizzes, flashcards and battles now count towards your XP, streak and badges.`,
   },
   // Filled in by the redesign.
   roles: {},

@@ -117,7 +117,8 @@ export async function dailyView(v: DailyViewData, loc: Loc) {
   return { scene: await dailyScene(v, loc), ...dailyBody(v, loc) };
 }
 
-function viewOf(d: Daily): DailyViewData | null {
+/** The post's data from the database: the question, its lesson and the answers so far. */
+export function viewOf(d: Daily): DailyViewData | null {
   const q = db.select().from(schema.question).where(eq(schema.question.id, d.questionId)).get();
   if (!q || (q.data.type !== "mc" && q.data.type !== "tf")) return null;
   const lesson = db.select({ code: schema.lesson.code, title: schema.lesson.title }).from(schema.lesson).where(eq(schema.lesson.id, q.lessonId)).get() ?? null;
@@ -128,7 +129,14 @@ function viewOf(d: Daily): DailyViewData | null {
     .groupBy(schema.discordDailyAnswer.choice, schema.discordDailyAnswer.correct)
     .all();
   const nOptions = q.data.type === "mc" ? q.data.options.length : 2;
-  const counts = Array.from({ length: nOptions }, (_, i) => rows.filter((r) => r.choice === i).reduce((a, r) => a + r.n, 0));
+  const right = q.data.type === "mc" ? q.data.answer : q.data.answer ? 0 : 1;
+  const counts = Array.from({ length: nOptions }, () => 0);
+  for (const r of rows) {
+    // Answers from before v1.5 have no choice: a right one picked the right option and a wrong
+    // true/false one the other; a wrong multiple-choice one is left out of the shares.
+    const at = r.choice ?? (r.correct ? right : q.data.type === "tf" ? 1 - right : null);
+    if (at !== null && at >= 0 && at < nOptions) counts[at]! += r.n;
+  }
   return {
     guildId: d.guildId,
     day: d.day,
@@ -189,8 +197,25 @@ async function messageOf(d: Daily): Promise<Message | null> {
   }
 }
 
+/** Edit the open post with the current counts; the picture stays. */
+export async function refreshDaily(d: { guildId: string; day: string }) {
+  const key = keyOf(d);
+  const fresh = db.select().from(schema.discordDaily).where(and(eq(schema.discordDaily.guildId, d.guildId), eq(schema.discordDaily.day, d.day))).get();
+  const view = fresh && viewOf(fresh);
+  if (!fresh || !view || fresh.closed) return;
+  const msg = await messageOf(fresh);
+  if (!msg) return;
+  const loc = guildSettings(d.guildId).locale;
+  const scene = postedScenes.get(key) ?? (await dailyScene(view, loc));
+  postedScenes.set(key, scene);
+  const body = dailyBody(view, loc);
+  // A post from before pictures (v1.4) has none to keep: one full edit gives it its picture.
+  if (msg.attachments.size === 0) await msg.edit(sceneEdit({ ...body, scene }));
+  else await editKeep((p) => msg.edit(p), scene, body, msg);
+}
+
 const pendingEdits = new Map<string, ReturnType<typeof setTimeout>>();
-/** Refresh the post (counts), at most every 3 seconds; the picture stays. */
+/** Refresh the post (counts), at most every 3 seconds. */
 function refresh(d: Daily) {
   const key = keyOf(d);
   if (pendingEdits.has(key)) return;
@@ -199,15 +224,7 @@ function refresh(d: Daily) {
     setTimeout(async () => {
       pendingEdits.delete(key);
       try {
-        const fresh = db.select().from(schema.discordDaily).where(and(eq(schema.discordDaily.guildId, d.guildId), eq(schema.discordDaily.day, d.day))).get();
-        const view = fresh && viewOf(fresh);
-        if (!fresh || !view || fresh.closed) return;
-        const msg = await messageOf(fresh);
-        if (!msg) return;
-        const loc = guildSettings(d.guildId).locale;
-        const last = postedScenes.get(key) ?? (await dailyScene(view, loc));
-        postedScenes.set(key, last);
-        await editKeep((p) => msg.edit(p), last, dailyBody(view, loc));
+        await refreshDaily(d);
       } catch (err) {
         recordError("daily edit", err);
       }

@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import { runMigrations } from "../server/db";
+import { afterAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { db, runMigrations, schema } from "../server/db";
 
 runMigrations();
 const { jumpRow, panelView, checkpointView } = await import("../server/discord/handlers/listen");
-const { dailyForm, dailyPercents, dailyView } = await import("../server/discord/handlers/daily");
-const { sceneMessage } = await import("../server/discord/ui");
+const { dailyForm, dailyPercents, dailyView, refreshDaily, viewOf } = await import("../server/discord/handlers/daily");
+const { editKeep, resetEditKeep, sceneMessage } = await import("../server/discord/ui");
+const { setClient } = await import("../server/discord/client");
 const { copy } = await import("../server/discord/i18n");
 const { nowPlayingScene } = await import("../server/discord/scenes");
 
@@ -88,5 +90,79 @@ describe("listening panel", () => {
     expect(m.blocks.join("\n")).toContain("Niemand antwoordde");
     expect(m.scene?.alt).toContain("0%");
     expect((await dailyView(view, "en")).blocks.join("\n")).toContain("Nobody answered");
+  });
+});
+
+describe("daily posts and answers from before v1.5", () => {
+  const G = "dl-guild";
+  db.insert(schema.reader).values({ id: "dl-reader", title: "DL Reader", fileName: "dl.pdf", status: "ready", published: true }).onConflictDoNothing().run();
+  db.insert(schema.lesson).values({ id: "dl-lesson", readerId: "dl-reader", code: "1.1A", title: "Les", week: 1, position: 0, startPage: 1, endPage: 2, status: "ready" }).onConflictDoNothing().run();
+  db.insert(schema.question)
+    .values([
+      { id: "dl-mc", lessonId: "dl-lesson", type: "mc", prompt: "Welke?", data: { type: "mc", options: ["A", "B", "C", "D"], answer: 2, explanation: "" } },
+      { id: "dl-tf-true", lessonId: "dl-lesson", type: "tf", prompt: "Waar?", data: { type: "tf", answer: true, explanation: "" } },
+      { id: "dl-tf-false", lessonId: "dl-lesson", type: "tf", prompt: "Onwaar?", data: { type: "tf", answer: false, explanation: "" } },
+    ])
+    .onConflictDoNothing()
+    .run();
+  afterAll(() => {
+    db.delete(schema.reader).where(eq(schema.reader.id, "dl-reader")).run(); // its questions and daily posts go with it
+    db.delete(schema.discordDailyAnswer).where(eq(schema.discordDailyAnswer.guildId, G)).run();
+  });
+  const post = (day: string, questionId: string, extra: { messageId?: string; closed?: boolean } = {}) => {
+    db.insert(schema.discordDaily).values({ guildId: G, day, channelId: "c1", questionId, ...extra }).run();
+    return () => viewOf(db.select().from(schema.discordDaily).where(eq(schema.discordDaily.day, day)).get()!)!;
+  };
+  /** [correct, choice] per person; choice null: answered before v1.5 stored it. */
+  const answer = (day: string, rows: [boolean, number | null][]) =>
+    db.insert(schema.discordDailyAnswer).values(rows.map(([correct, choice], k) => ({ guildId: G, day, discordUserId: `${day}-${k}`, correct, choice }))).run();
+
+  test("answers without a choice count: right ones on the right option, wrong true/false ones on the other", () => {
+    // Multiple choice, C is right: three old right answers, two old wrong ones (left out of the shares), two new ones.
+    const mc = post("2026-12-01", "dl-mc", { closed: true });
+    answer("2026-12-01", [[true, null], [true, null], [true, null], [false, null], [false, null], [false, 0], [true, 2]]);
+    expect(mc().counts).toEqual([1, 0, 4, 0]);
+    expect([mc().total, mc().correct]).toEqual([7, 4]);
+    // True/false shows [Waar, Niet waar]. Waar is right: two old right, three old wrong, one new wrong.
+    const yes = post("2026-12-02", "dl-tf-true", { closed: true });
+    answer("2026-12-02", [[true, null], [true, null], [false, null], [false, null], [false, null], [false, 1]]);
+    expect(yes().counts).toEqual([2, 4]);
+    expect([yes().total, yes().correct]).toEqual([6, 2]);
+    // Niet waar is right: the same answers land the other way round.
+    const no = post("2026-12-03", "dl-tf-false", { closed: true });
+    answer("2026-12-03", [[true, null], [true, null], [false, null], [false, null], [false, null], [false, 0]]);
+    expect(no().counts).toEqual([4, 2]);
+    expect([no().total, no().correct]).toEqual([6, 2]);
+  });
+
+  test("a post without a picture gets one with a single full edit, and later edits still keep pictures", async () => {
+    resetEditKeep();
+    post("2026-12-04", "dl-mc", { messageId: "m1" });
+    const edits: any[] = [];
+    const resolved = { components: [{ toJSON: () => ({ type: 12, items: [{ media: { url: "attachment://scene.png", attachment_id: "77" } }] }) }] };
+    // A v1.4 post: text and buttons only. Discord refuses a gallery pointing at a picture it lacks.
+    const msg = {
+      attachments: new Map(),
+      edit: async (p: any) => {
+        edits.push(p);
+        if (!p.files?.length && msg.attachments.size === 0) throw Object.assign(new Error("Invalid Form Body"), { status: 400 });
+        return resolved;
+      },
+    };
+    setClient({ channels: { fetch: async () => ({ isTextBased: () => true, messages: { fetch: async () => msg } }) } } as never);
+    try {
+      await refreshDaily({ guildId: G, day: "2026-12-04" });
+      expect(edits).toHaveLength(1);
+      expect(edits[0].files).toHaveLength(1);
+      expect(edits[0].attachments).toEqual([]);
+      // Nothing was learned about Discord: a post with its picture still gets the cheap edit.
+      const later: any[] = [];
+      const scene = { png: Buffer.from([1]), name: "scene.png", alt: "x" };
+      await editKeep(async (p) => (later.push(p), resolved as never), scene, { blocks: ["x"] });
+      expect(later[0].files).toBeUndefined();
+    } finally {
+      setClient(null);
+      resetEditKeep();
+    }
   });
 });

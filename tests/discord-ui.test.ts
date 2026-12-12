@@ -323,6 +323,26 @@ describe("picture messages", () => {
     expect(again[0].files).toBeUndefined();
   });
 
+  test("a message without the picture gets it uploaded, and that does not switch the cheap path off", async () => {
+    resetEditKeep();
+    // An old post: text and buttons only. Discord refuses a gallery pointing at a picture it lacks.
+    const calls: any[] = [];
+    const edit = async (p: any) => {
+      calls.push(p);
+      if (!p.files) throw Object.assign(new Error("Invalid Form Body"), { status: 400 });
+      return reply(true);
+    };
+    await editKeep(edit, scene, { blocks: ["a"] }, { attachments: new Map() });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].files).toHaveLength(1);
+    // That proved nothing about Discord: a message that has the picture still gets the cheap edit.
+    const next: any[] = [];
+    await editKeep(async (p) => (next.push(p), reply(true)), scene, { blocks: ["b"] }, { attachments: new Map([["9", { name: "scene.png" }]]) });
+    expect(next).toHaveLength(1);
+    expect(next[0].files).toBeUndefined();
+    resetEditKeep();
+  });
+
   test("sceneMessage and sceneEdit keep the text within 4000 characters, clipping the last blocks first", () => {
     const blocks = ["a".repeat(1500), "b".repeat(1500), "c".repeat(1500), "d".repeat(300)];
     for (const p of [sceneMessage({ scene, blocks }), sceneEdit({ scene, blocks })]) {

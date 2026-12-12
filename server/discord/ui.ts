@@ -139,10 +139,18 @@ function galleryResolved(msg: Message) {
 
 /**
  * Edit text and buttons while keeping the picture `last` that is already on the message.
+ * `before` is the message as it is before this edit, when the caller has it: one that does not
+ * carry the picture gets it uploaded, which says nothing about Discord (the flag stays as it is).
  */
-export async function editKeep(edit: (payload: MessageEditOptions) => Promise<Message>, last: Scene, m: SceneBody): Promise<Message> {
+export async function editKeep(
+  edit: (payload: MessageEditOptions) => Promise<Message>,
+  last: Scene,
+  m: SceneBody,
+  before?: { attachments: ReadonlyMap<string, { name: string }> },
+): Promise<Message> {
   const again = () => edit(sceneEdit({ ...m, scene: last }) as MessageEditOptions);
   if (reupload) return again();
+  if (before && ![...before.attachments.values()].some((a) => a.name === last.name)) return again();
   // The sticky flag is set only once the re-upload worked, so an unrelated 400 or outage
   // does not switch the cheap path off for the rest of the process.
   const fallBack = async (why: string) => {

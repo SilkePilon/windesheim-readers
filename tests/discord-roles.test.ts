@@ -336,9 +336,13 @@ describe("app setup at bot start", () => {
     }
   });
 
-  test("the admin page asks Discord at most once a minute (a failed read included), not on every poll", async () => {
+  test("the admin page asks Discord at most once a minute (a failed read included), and never waits for it", async () => {
     const t0 = Date.now();
     let up = true;
+    // Discord answers slowly until released; the old page waited for it.
+    let answer!: () => void;
+    const slow = new Promise<void>((r) => (answer = r));
+    const fallback = setTimeout(answer, 1_500);
     const view = async () => {
       const r = await req("/api/admin/discord", cookies.admin);
       expect(r.status).toBe(200);
@@ -350,16 +354,25 @@ describe("app setup at bot start", () => {
       setSystemTime(new Date(t0));
       await redirectRegistered([]);
       fakeDiscord({
-        "GET /api/v10/applications/@me": () =>
-          up ? Response.json({ id: APP, redirect_uris: [REDIRECT], role_connections_verification_url: VERIFY }) : new Response("down", { status: 503 }),
+        "GET /api/v10/applications/@me": async () => {
+          await slow;
+          return up ? Response.json({ id: APP, redirect_uris: [REDIRECT], role_connections_verification_url: VERIFY }) : new Response("down", { status: 503 });
+        },
       });
       expect((await view()).oauthReady).toBe(false);
       setSystemTime(new Date(t0 + 30_000));
       expect((await view()).oauthReady).toBe(false);
       expect(gets()).toBe(0);
 
-      // A minute on: read again, and the redirect the owner added shows up.
+      // A minute on: Discord is asked in the background. The page answers at once with what was
+      // known; the redirect the owner added shows on the next load.
       setSystemTime(new Date(t0 + 61_000));
+      const asked = performance.now();
+      expect((await view()).oauthReady).toBe(false);
+      expect(performance.now() - asked).toBeLessThan(1_000);
+      await until(() => gets() === 1);
+      answer();
+      await until(() => roles.oauthReady());
       const v = await view();
       expect(gets()).toBe(1);
       expect(v.roles).toMatchObject({ redirectUri: REDIRECT, redirectRegistered: true, verificationUrl: VERIFY, expectedVerificationUrl: VERIFY });
@@ -369,15 +382,19 @@ describe("app setup at bot start", () => {
       up = false;
       setSystemTime(new Date(t0 + 122_000));
       expect((await view()).oauthReady).toBe(true);
-      expect(gets()).toBe(2);
+      await until(() => gets() === 2);
+      await Bun.sleep(20);
+      expect((await view()).oauthReady).toBe(true);
       setSystemTime(new Date(t0 + 150_000));
       await view();
+      await Bun.sleep(20);
       expect(gets()).toBe(2);
       up = true;
       setSystemTime(new Date(t0 + 183_000));
       await view();
-      expect(gets()).toBe(3);
+      await until(() => gets() === 3);
     } finally {
+      clearTimeout(fallback);
       setSystemTime();
     }
   });
@@ -731,6 +748,27 @@ describe("keeping roles fresh", () => {
     }
   });
 
+  test("an async listener that fails is caught and logged like a throwing one", async () => {
+    user("dr-ivo2");
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    const unhandled: unknown[] = [];
+    const onUnhandled = (err: unknown) => void unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+    const off = onXpChanged(async () => {
+      throw new Error("later");
+    });
+    try {
+      expect((await awardXpOnly("dr-ivo2", 10, "test")).xp).toBe(10);
+      await Bun.sleep(20);
+      expect(unhandled).toEqual([]);
+      expect(errors.mock.calls.map((c) => String(c[0]))).toContain("[xp] listener failed: Error");
+    } finally {
+      off();
+      process.off("unhandledRejection", onUnhandled);
+      errors.mockRestore();
+    }
+  });
+
   test("an XP change pushes that student's roles a minute later", async () => {
     user("dr-jet");
     user("dr-kees");
@@ -792,6 +830,27 @@ describe("unlinking", () => {
     expect(pushes().map((c) => [c.auth, JSON.parse(c.body)])).toEqual([["Bearer at-otto", { metadata: {} }]]);
     expect(form(calls.find((c) => c.path === REVOKE))).toMatchObject({ token: "rt-otto", token_type_hint: "refresh_token" });
     expect(identity.linkForUser("dr-otto")?.discordUserId).toBe("4041");
+  });
+
+  test("a clear or revoke that fails is logged; the tokens are forgotten all the same", async () => {
+    user("dr-ruud");
+    identity.linkDiscordAccount("dr-ruud", { id: "4050", username: "ruud_dc" });
+    seedRow("4050", "dr-ruud", "ruud");
+    fakeDiscord({ [`PUT ${PUSH}`]: () => new Response("down", { status: 500 }), [`POST ${REVOKE}`]: () => Response.json({ error: "invalid_request" }, { status: 400 }) });
+    const since = Date.now();
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(identity.unlinkDiscord("4050")).toBe(true);
+      await until(() => !oauthRow("4050"));
+      const logged = recentErrors()
+        .filter((e) => e.at >= since && e.where === "roles drop")
+        .map((e) => e.message);
+      expect(logged).toHaveLength(2);
+      expect(logged.some((m) => m.includes("clear") && m.includes("500"))).toBe(true);
+      expect(logged.some((m) => m.includes("revoke"))).toBe(true);
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   test("unlink drops the role connection", async () => {

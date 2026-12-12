@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { runMigrations } from "../server/db";
 import { getSync, setSync } from "../server/discord/config";
 
@@ -7,6 +7,7 @@ const { emo, setEmojiIds } = await import("../server/discord/emoji");
 const { planEmojiSync, syncEmojis } = await import("../server/discord/emoji/sync");
 const { renderIcons, iconHash } = await import("../server/discord/emoji/icons");
 const { avatarDataUri, clearAvatarCache, avatarCacheSize, discordIdOf } = await import("../server/discord/avatars");
+const { setClient } = await import("../server/discord/client");
 const ui = await import("../server/discord/ui");
 const { sceneMessage, sceneEdit, editKeep, resetEditKeep, cmd, setCommandIds, note, line, row, button } = ui;
 
@@ -146,6 +147,32 @@ describe("emoji sync", () => {
     setEmojiIds({});
   });
 
+  test("a changed emoji shows its Unicode fallback while it is replaced; its new id is used right after its upload", async () => {
+    const local = Object.fromEntries(Object.entries(renderIcons()).map(([n, png]) => [n, iconHash(png)]));
+    // Everything is on Discord and in use, but the icons of wr_correct and wr_wrong changed.
+    setSync("emoji", { ...local, wr_correct: "stale", wr_wrong: "stale" });
+    const remote = ["wr_correct", "wr_wrong", ...Object.keys(local).filter((n) => n !== "wr_correct" && n !== "wr_wrong")].map((name) => ({ id: `old_${name}`, name }));
+    setEmojiIds(Object.fromEntries(remote.map((r) => [r.name, r.id])));
+    const seen: Record<string, { correct: string; wrong: string; xp: string }> = {};
+    const emojis = {
+      fetch: async () => new Map(remote.map((r) => [r.id, r])),
+      // What a message built at that moment would use.
+      delete: async (id: string) => void (seen[id] = { correct: emo.txt("correct"), wrong: emo.txt("wrong"), xp: emo.txt("xp") }),
+      create: async ({ name }: { name: string }) => ({ id: `new_${name}` }),
+    };
+    try {
+      await syncEmojis({ application: { emojis } } as never);
+      expect(Object.keys(seen)).toEqual(["old_wr_correct", "old_wr_wrong"]);
+      // While wr_correct is deleted: its fallback; the emojis that stay keep their ids.
+      expect(seen.old_wr_correct).toEqual({ correct: "✅", wrong: "❌", xp: "<:wr_xp:old_wr_xp>" });
+      // wr_correct's new id is used as soon as it is up, before the rest of the sync.
+      expect(seen.old_wr_wrong).toEqual({ correct: "<:wr_correct:new_wr_correct>", wrong: "❌", xp: "<:wr_xp:old_wr_xp>" });
+      expect(emo.txt("wrong")).toBe("<:wr_wrong:new_wr_wrong>");
+    } finally {
+      setEmojiIds({});
+    }
+  });
+
   test("two syncs at once share one run", async () => {
     setEmojiIds({});
     const f = fakeClient({ delay: 30 });
@@ -198,9 +225,32 @@ describe("emoji sync", () => {
 
 describe("avatars", () => {
   const realFetch = globalThis.fetch;
+  // The bot is online; nobody has an own avatar, so Discord's default one is downloaded.
+  const bot = { users: { cache: new Map(), fetch: async () => ({ avatar: null }) } };
+  beforeEach(() => setClient(bot as never));
   afterEach(() => {
     globalThis.fetch = realFetch;
+    setClient(null);
     clearAvatarCache();
+  });
+
+  test("while the bot is offline nothing is downloaded, and the miss is tried again after 5 minutes", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => (calls++, new Response(new Uint8Array([7])))) as unknown as typeof fetch;
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+      setClient(null);
+      expect(await avatarDataUri("8181")).toBeNull();
+      expect(calls).toBe(0);
+      setClient(bot as never);
+      now += 6 * 60_000;
+      expect(await avatarDataUri("8181")).not.toBeNull();
+      expect(calls).toBe(1);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   test("discordIdOf reads guest ids and gives up on unknown users", () => {
@@ -434,5 +484,47 @@ describe("small helpers", () => {
     setEmojiIds({});
     expect(note("correct", "Klaar").content).toBe("✅ Klaar");
     expect(note("wrong", "Oeps", { ephemeral: true }).flags & (1 << 6)).toBeTruthy();
+  });
+
+  test("clip never cuts an emoji in half", () => {
+    // "😀" is two UTF-16 units: a cut between them would leave half an emoji.
+    expect(ui.clip("ab😀cd", 4)).toBe("ab…");
+    expect(ui.clip("ab😀cd", 5)).toBe("ab😀…");
+    expect(ui.clip("abcdef", 4)).toBe("abc…");
+    expect(ui.clip("abc", 3)).toBe("abc");
+    // Message text clips the same way.
+    const text = json(sceneMessage({ scene: null, blocks: [`${"x".repeat(3898)}😀 and more`] }) as never).find((x) => x.type === 10)!.content as string;
+    expect(text).toBe(`${"x".repeat(3898)}…`);
+  });
+});
+
+describe("deliver", async () => {
+  const { deliver } = await import("../server/discord/handlers/deliver");
+  const fake = (createdTimestamp?: number) => {
+    const calls: string[] = [];
+    const call = (name: string) => async () => void calls.push(name);
+    const i = { createdTimestamp, update: call("update"), reply: call("reply"), deferUpdate: call("deferUpdate"), deferReply: call("deferReply"), editReply: call("editReply") };
+    return { i: i as never, calls };
+  };
+  const render = (ms: number) => () => new Promise<{ scene: null; blocks: string[] }>((r) => setTimeout(() => r({ scene: null, blocks: ["x"] }), ms));
+
+  test("a quick render is sent with one call", async () => {
+    const f = fake(Date.now());
+    await deliver(f.i, "reply", render(20));
+    expect(f.calls).toEqual(["reply"]);
+  });
+
+  test("time before deliver counts: a click that arrived 2.4 s ago is acknowledged first", async () => {
+    const f = fake(Date.now() - 2_400);
+    await deliver(f.i, "update", render(400));
+    expect(f.calls).toEqual(["deferUpdate", "editReply"]);
+  });
+
+  test("a clock that is off never leaves less than 2.5 s", async () => {
+    // The interaction seems to come from the future: the full 2.5 s, as without a timestamp.
+    for (const f of [fake(Date.now() + 60_000), fake()]) {
+      await deliver(f.i, "update", render(300));
+      expect(f.calls).toEqual(["update"]);
+    }
   });
 });

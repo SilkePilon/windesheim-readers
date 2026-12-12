@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, mock, test } from "bun:test";
 import { MessageFlags } from "discord.js";
 import { eq } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
@@ -248,6 +248,22 @@ describe("discord misc surfaces", () => {
     const nl1 = await png("nl");
     expect(await png("nl")).toBe(nl1);
     expect(await png("en")).not.toBe(nl1);
+  });
+
+  test("a /link reply is forgotten once it can't be edited any more, also when no other /link comes", async () => {
+    jest.useFakeTimers();
+    try {
+      const before = misc.pendingLinkCount();
+      const lk = fake({ id: "8201", username: "late" });
+      await misc.onLink(lk.i, ctxFor("8201", null, "late"));
+      expect(misc.pendingLinkCount()).toBe(before + 1);
+      jest.advanceTimersByTime(14 * 60_000 - 1_000);
+      expect(misc.pendingLinkCount()).toBe(before + 1);
+      jest.advanceTimersByTime(2_000);
+      expect(misc.pendingLinkCount()).toBe(before);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a link is confirmed even when the picture fails, and the OAuth path DMs", async () => {

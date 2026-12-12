@@ -1,6 +1,7 @@
 // Turns a scene's element tree into an attachable picture with its alt text.
 import type { ReactNode } from "react";
 import { renderPng } from "../../og/render";
+import { clip } from "../clip";
 import { fairCap } from "./theme";
 import type { Scene } from "./types";
 
@@ -14,14 +15,6 @@ const HEAD_MIN = 60;
 type Part = string | null | undefined | false;
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** `s` cut to at most `n` characters; an ellipsis marks the cut (never half an emoji). */
-function clip(s: string, n: number): string {
-  if (s.length <= n) return s;
-  let end = Math.max(0, n - 1);
-  if (end > 0 && /[\uD800-\uDBFF]/.test(s[end - 1]!)) end--;
-  return `${s.slice(0, end).trimEnd()}…`;
-}
 
 /** Render a scene in-process (warm: ~45 ms for a 1200×660 scene, ~100 ms for the tallest). */
 export async function renderScene(node: ReactNode, size: { width: number; height: number }, alt: string, name = "scene.png"): Promise<Scene> {

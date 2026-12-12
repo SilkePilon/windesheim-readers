@@ -24,7 +24,7 @@ export interface XpBadgeContext {
   streak: number;
 }
 
-type XpListener = (userId: string) => void;
+type XpListener = (userId: string) => void | Promise<unknown>;
 const xpListeners = new Set<XpListener>();
 
 /**
@@ -63,12 +63,14 @@ export async function awardXpOnly(userId: string, amount: number, reason: string
 
   if (amount > 0) await db.insert(schema.xpEvent).values({ id: nanoid(), userId, amount, reason });
 
+  // A listener never breaks an award, nor fails it later (an async one's rejection is caught too).
+  const failed = (err: unknown) => console.error(`[xp] listener failed: ${err instanceof Error ? err.name : "error"}`);
   for (const fn of xpListeners) {
     try {
-      fn(userId);
+      const done = fn(userId);
+      if (done) Promise.resolve(done).catch(failed);
     } catch (err) {
-      // A listener never breaks an award.
-      console.error(`[xp] listener failed: ${err instanceof Error ? err.name : "error"}`);
+      failed(err);
     }
   }
   return { xp, gained: amount, streak, newBadges: [], badgeCtx: { prevActiveDay: stats.lastActiveDay, streak } };

@@ -105,9 +105,10 @@ async function adminView() {
   const client = getClient();
   const linked = db.select({ n: count() }).from(schema.discordLink).get()?.n ?? 0;
   const host = publicHost();
-  // The owner may just have added the redirect URL in the Developer Portal. At most once a
-  // minute: the page polls every few seconds.
-  await refreshAppInfo(4000, 60_000);
+  // The owner may just have added the redirect URL in the Developer Portal: ask Discord again, at
+  // most once a minute and without waiting for it (the page never waits on Discord). What it
+  // says shows from the next load of the page.
+  void refreshAppInfo(4000, 60_000).catch((err) => recordError("linked roles", err));
   return {
     config: cfg,
     status: botStatus(),

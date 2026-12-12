@@ -34,7 +34,8 @@ const defaultAvatar = (id: string) => `https://cdn.discordapp.com/embed/avatars/
 
 async function urlFor(id: string): Promise<string | null> {
   const client = getClient();
-  if (!client) return defaultAvatar(id);
+  // The bot is offline or starting: a miss, tried again after FAIL_TTL rather than an hour of the default avatar.
+  if (!client) return null;
   const user = client.users.cache.get(id) ?? (await client.users.fetch(id));
   return user.avatar ? `https://cdn.discordapp.com/avatars/${id}/${user.avatar}.png?size=128` : defaultAvatar(id);
 }

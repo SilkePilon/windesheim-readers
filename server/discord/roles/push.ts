@@ -130,17 +130,23 @@ async function pushNow(discordUserId: string): Promise<PushResult> {
   return "pushed";
 }
 
-/** Empty metadata (Discord takes the roles away), revoke the grant, forget the tokens. Best effort. */
+/**
+ * Empty metadata (Discord takes the roles away), revoke the grant, forget the tokens. Best effort:
+ * what fails is logged, and the tokens are forgotten anyway (we keep none of someone who unlinked).
+ */
 async function dropNow(discordUserId: string) {
   const row = rowOf(discordUserId);
   if (!row) return;
   try {
     const app = appId();
     const access = await accessToken(row);
-    if (access && app) await putConnection(app, access, { metadata: {} });
+    if (access && app) {
+      const res = await putConnection(app, access, { metadata: {} });
+      if (!res?.ok) recordError("roles drop", new Error(`Discord role clear failed (${res?.status ?? "unreachable"})`));
+    }
     // A refresh above replaced the tokens.
     const current = rowOf(discordUserId);
-    if (current) await revokeToken(decrypt(current.refreshToken), "refresh_token");
+    if (current && !(await revokeToken(decrypt(current.refreshToken), "refresh_token"))) recordError("roles drop", new Error("Discord token revoke failed"));
   } catch (err) {
     recordError("roles drop", err);
   } finally {

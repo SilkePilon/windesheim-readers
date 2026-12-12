@@ -51,6 +51,9 @@ async function runSync(client: Client) {
     const remote = [...(await emojis.fetch()).values()].map((e) => ({ id: e.id as string, name: e.name as string }));
     const plan = planEmojiSync(local, remote, getSync<Record<string, string>>("emoji"));
     const ids = { ...plan.ids };
+    // Messages use only emojis that are up to date: one about to be replaced (or gone) shows its
+    // Unicode fallback until its new upload is in.
+    setEmojiIds(ids);
     const failed = new Set<string>();
     // Stored after every upload, so a restart half-way does not replace what is already up.
     const save = () => setSync("emoji", Object.fromEntries(Object.keys(ids).map((n) => [n, local[n]!])));
@@ -62,6 +65,7 @@ async function runSync(client: Client) {
         recordError(`emoji ${name}`, err);
         return;
       }
+      setEmojiIds(ids);
       save();
     };
     for (const r of plan.replace) {

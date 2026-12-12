@@ -1,6 +1,7 @@
 // "Review your mistakes": what a player got wrong in a battle or quiz, kept in memory only
 // (never written to question_result) and shown as text plus a Leitner mini-round.
 import type { QuizSession } from "./handlers/quiz";
+import { clip as clipText } from "./clip";
 import { SessionStore } from "./context";
 import { shapeOf, shapesFor, type ShapeName } from "./shapes";
 
@@ -201,10 +202,6 @@ export class MistakeDeck {
 const MAX_ITEMS = 10;
 const MAX_CHARS = 3500;
 const MAX_EXPLANATION = 280;
-
-function clipText(s: string, n: number) {
-  return s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`;
-}
 
 /**
  * Text blocks for the review view: the heading, then one block per mistake (at most 10 and

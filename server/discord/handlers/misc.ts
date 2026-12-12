@@ -38,6 +38,8 @@ const dayMonth = (d: Date, loc: Loc, weekday = false) =>
  */
 const pendingLinks = new Map<string, { i: ChatInputCommandInteraction | ButtonInteraction; loc: Loc; at: number }>();
 const REPLY_EDITABLE_MS = 14 * 60_000;
+/** How many /link replies wait for their code (tests). */
+export const pendingLinkCount = () => pendingLinks.size;
 
 const linkedRows = (c: ReturnType<typeof copy>) => [
   row(
@@ -110,7 +112,12 @@ export async function onLink(i: ChatInputCommandInteraction | ButtonInteraction,
       { ephemeral: true },
     ),
   );
-  pendingLinks.set(code, { i, loc: ctx.loc, at: Date.now() });
+  const entry = { i, loc: ctx.loc, at: Date.now() };
+  pendingLinks.set(code, entry);
+  // Forgotten once the reply can't be edited, even when no other /link comes along to prune it.
+  setTimeout(() => {
+    if (pendingLinks.get(code) === entry) pendingLinks.delete(code);
+  }, REPLY_EDITABLE_MS).unref?.();
 }
 
 export async function onUnlink(i: ChatInputCommandInteraction | ButtonInteraction, ctx: Ctx) {

@@ -1,0 +1,163 @@
+import { describe, expect, test } from "bun:test";
+import { createBattleReviews, MistakeDeck, quizMistakes, reviewBlocks, type BattleQuestionView, type Mistake } from "../server/discord/review";
+import type { QuizSession } from "../server/discord/handlers/quiz";
+
+const mc: BattleQuestionView = {
+  prompt: "Welk vak?",
+  type: "mc",
+  options: ["Psychologie", "Sociologie", "Astronomie", "Economie"],
+  answer: 2,
+  explanation: "Sterren.",
+};
+
+function setup() {
+  let t = 1_000_000;
+  const store = createBattleReviews(() => t);
+  return { store, advance: (min: number) => (t += min * 60_000) };
+}
+
+describe("battle reviews", () => {
+  test("battle reveal keeps only wrong or missing answers per player", () => {
+    const { store } = setup();
+    store.reveal("ABC", "1.1A Bedrijfskunde", mc, { p1: { answer: 2, correct: true }, p2: { answer: 0, correct: false } }, ["p1", "p2"]);
+    store.end("ABC");
+    const r2 = store.get("ABC", "p2")!;
+    expect(r2.title).toBe("1.1A Bedrijfskunde");
+    expect(r2.played).toBe(true);
+    expect(r2.items[0]).toEqual({
+      prompt: "Welk vak?",
+      given: "Psychologie",
+      givenShape: "triangle",
+      right: "Astronomie",
+      rightShape: "circle",
+      explanation: "Sterren.",
+    });
+    const r1 = store.get("ABC", "p1")!;
+    expect(r1.items).toEqual([]);
+    expect(r1.played).toBe(true);
+    expect(store.get("ABC", "nobody")!.played).toBe(false);
+    expect(store.get("NOPE", "p1")).toBeNull();
+  });
+
+  test("a player who did not answer gets given: null", () => {
+    const { store } = setup();
+    store.reveal("ABC", "T", mc, { p1: null }, ["p1"]);
+    const m = store.get("ABC", "p1")!.items[0]!;
+    expect(m.given).toBeNull();
+    expect(m.givenShape).toBeNull();
+    expect(m.right).toBe("Astronomie");
+  });
+
+  test("true/false mistakes use Waar/Niet waar with their shapes", () => {
+    const { store } = setup();
+    const tf: BattleQuestionView = { prompt: "Zon is een ster", type: "tf", answer: true, explanation: "" };
+    store.reveal("ABC", "T", tf, { p1: { answer: false, correct: false } }, ["p1"]);
+    const m = store.get("ABC", "p1")!.items[0]!;
+    expect(m.right).toBe("Waar");
+    expect(m.rightShape).toBe("diamond");
+    expect(m.given).toBe("Niet waar");
+    expect(m.givenShape).toBe("triangle");
+    expect(m.explanation).toBeNull();
+  });
+
+  test("battle reviews expire 30 minutes after the end", () => {
+    const { store, advance } = setup();
+    store.reveal("ABC", "T", mc, { p1: null }, ["p1"]);
+    advance(120); // still running: never expires before end
+    expect(store.get("ABC", "p1")).not.toBeNull();
+    store.end("ABC");
+    advance(29);
+    expect(store.get("ABC", "p1")).not.toBeNull();
+    advance(2);
+    expect(store.get("ABC", "p1")).toBeNull();
+  });
+});
+
+describe("quizMistakes", () => {
+  test("quizMistakes lists the wrong answers of a session", () => {
+    const q = (prompt: string, data: unknown) => ({ id: prompt, lessonId: "l", type: (data as { type: string }).type, prompt, data, difficulty: 2, activity: null });
+    const s = {
+      createdAt: 0,
+      discordId: "d",
+      lesson: {},
+      shown: new Map(),
+      index: 3,
+      questions: [
+        q("mc?", { type: "mc", options: ["a", "b", "c"], answer: 1, explanation: "uitleg" }),
+        q("fill?", { type: "fill", answers: ["Amsterdam", "A'dam"], explanation: "" }),
+        q("order?", { type: "order", items: ["x", "y", "z"], explanation: "o" }),
+        q("fine?", { type: "mc", options: ["a", "b"], answer: 0, explanation: "" }),
+      ],
+      results: [false, false, false, true],
+      answers: ["A. a", "Rotterdam", "1. z · 2. x · 3. y", "A. a"],
+    } as unknown as QuizSession;
+    const m = quizMistakes(s);
+    expect(m).toHaveLength(3);
+    expect(m[0]).toEqual({ prompt: "mc?", given: "a", givenShape: "triangle", right: "b", rightShape: "diamond", explanation: "uitleg" });
+    expect(m[1]).toMatchObject({ given: "Rotterdam", right: "Amsterdam", givenShape: null, rightShape: null, explanation: null });
+    expect(m[2]).toMatchObject({ given: "z → x → y", right: "x → y → z", explanation: "o" });
+  });
+});
+
+describe("MistakeDeck", () => {
+  const items = (n: number): Mistake[] => Array.from({ length: n }, (_, i) => ({ prompt: `p${i}`, given: null, givenShape: null, right: `r${i}`, rightShape: null, explanation: null }));
+
+  test('MistakeDeck: "nog niet" moves a card to the back, done when all known', () => {
+    const d = new MistakeDeck(items(3));
+    expect(d.total).toBe(3);
+    expect(d.current()!.prompt).toBe("p0");
+    d.notYet();
+    expect(d.current()!.prompt).toBe("p1");
+    d.know();
+    d.know();
+    expect(d.known).toBe(2);
+    expect(d.current()!.prompt).toBe("p0");
+    expect(d.pass).toBe(2);
+    expect(d.done).toBe(false);
+    d.know();
+    expect(d.done).toBe(true);
+    expect(d.current()).toBeNull();
+    expect(d.known).toBe(3);
+  });
+
+  test("MistakeDeck: stops after three passes", () => {
+    const d = new MistakeDeck(items(2));
+    for (let i = 0; i < 5; i++) {
+      expect(d.done).toBe(false);
+      d.notYet();
+    }
+    expect(d.done).toBe(false);
+    d.notYet();
+    expect(d.done).toBe(true);
+    expect(d.known).toBe(0);
+    expect(d.current()).toBeNull();
+  });
+
+  test("an empty deck is done", () => {
+    expect(new MistakeDeck([]).done).toBe(true);
+  });
+});
+
+describe("reviewBlocks", () => {
+  const f = { heading: (t: string) => `## Je fouten · ${t}`, you: "Jij", right: "Goed", noAnswer: "geen antwoord", shape: (s: string | null) => (s ? `[${s}]` : "") };
+
+  test("reviewBlocks caps at 10 items and 3500 characters, clips explanations to 280", () => {
+    const many: Mistake[] = Array.from({ length: 15 }, (_, i) => ({ prompt: `Vraag ${i}`, given: "fout", givenShape: "triangle", right: "goed", rightShape: "circle", explanation: "x".repeat(1000) }));
+    const blocks = reviewBlocks("T", many, f);
+    expect(blocks[0]).toBe("## Je fouten · T");
+    expect(blocks.join("\n\n").length).toBeLessThanOrEqual(3500);
+    expect(blocks.length - 1).toBeLessThanOrEqual(10);
+    expect(blocks[1]!).toContain("Jij: [triangle] fout");
+    expect(blocks[1]!).toContain("Goed: [circle] goed");
+    const sub = blocks[1]!.split("\n").find((l) => l.startsWith("-# "))!;
+    expect(sub.length - 3).toBeLessThanOrEqual(280);
+    const few = reviewBlocks("T", many.slice(0, 2), f);
+    expect(few).toHaveLength(3);
+  });
+
+  test("a missing answer shows noAnswer", () => {
+    const b = reviewBlocks("T", [{ prompt: "q", given: null, givenShape: null, right: "r", rightShape: null, explanation: null }], f);
+    expect(b[1]!).toContain("Jij: geen antwoord");
+    expect(b[1]!).not.toContain("-#");
+  });
+});

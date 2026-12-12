@@ -120,6 +120,9 @@ function header(b: DiscordBattle, c: Copy) {
   return `## ⚔️ ${c.battle.title}\n**${md(b.title)}** · ${c.battle.settings(b.count, b.seconds)}`;
 }
 
+/** Host (or Manage Server) only; it stays on the board for the whole game. */
+const stopButton = (b: DiscordBattle, c: Copy) => button(cid("battle", "stop", b.code), c.battle.stop, ButtonStyle.Danger, { emoji: "⏹️" });
+
 function controls(b: DiscordBattle, c: Copy, state: string) {
   const items = [];
   if (state === "lobby") {
@@ -127,7 +130,7 @@ function controls(b: DiscordBattle, c: Copy, state: string) {
     items.push(button(cid("battle", "start", b.code), c.battle.start, ButtonStyle.Success, { emoji: "▶️" }));
   }
   if (b.voiceChannelId) items.push(button(cid("battle", "activity", b.code), c.battle.openActivity, ButtonStyle.Secondary, { emoji: "🎮" }));
-  items.push(button(cid("battle", "stop", b.code), c.battle.stop, ButtonStyle.Danger, { emoji: "⏹️" }));
+  items.push(stopButton(b, c));
   return row(...items.slice(0, 5));
 }
 
@@ -188,7 +191,8 @@ function render(b: DiscordBattle) {
       .addTextDisplayComponents(text(optionLines(q, c)))
       .addActionRowComponents(answerButtons(b, q, c))
       .addSeparatorComponents(sep())
-      .addTextDisplayComponents(text(`-# ${bar(answered, Math.max(1, players.length), 12)} ${c.battle.answered(answered, players.length)}`));
+      .addTextDisplayComponents(text(`-# ${bar(answered, Math.max(1, players.length), 12)} ${c.battle.answered(answered, players.length)}`))
+      .addActionRowComponents(row(stopButton(b, c)));
     return [box];
   }
   // Reveal: the right answer, how many picked what, the standings.
@@ -213,6 +217,7 @@ function render(b: DiscordBattle) {
   if (revealed.explanation) box.addTextDisplayComponents(text(`> ${md(clip(revealed.explanation, 600))}`));
   box.addSeparatorComponents(sep()).addTextDisplayComponents(text(`**${c.battle.ranking}**\n${standings(c, revealed.ranking)}`));
   if (st.nextAt && q.index + 1 < q.total) box.addTextDisplayComponents(text(`-# ${c.battle.nextIn(relTime(st.nextAt))}`));
+  box.addActionRowComponents(row(stopButton(b, c)));
   return [box];
 }
 

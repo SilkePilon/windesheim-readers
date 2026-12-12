@@ -47,3 +47,21 @@ test("battle engine: guests, auto-advance, observers and Activity instances", as
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
+
+// Runs tests/fixtures/discord-board-check.ts: the Discord board through a game, then Stop.
+test("discord battle board: the host can stop it during questions and reveals", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wr-discord-board-"));
+  try {
+    const proc = Bun.spawn(["bun", join(import.meta.dir, "fixtures/discord-board-check.ts")], {
+      env: { ...process.env, DATABASE_PATH: join(dir, "app.db"), UPLOAD_DIR: join(dir, "uploads"), NODE_ENV: "test", BATTLE_COUNTDOWN_MS: "50" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const out = await new Response(proc.stdout).text();
+    expect(await proc.exited, await new Response(proc.stderr).text()).toBe(0);
+    const r = JSON.parse(out.trim().split("\n").pop()!);
+    expect(r).toEqual({ questionHasStop: true, revealHasStop: true, playerRefused: true, hostStopped: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);

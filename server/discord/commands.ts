@@ -39,19 +39,10 @@ export function commandDefinitions(): RESTPostAPIApplicationCommandsJSONBody[] {
     ),
     cmd("kennismeting", "When is the next knowledge test and what to practise", "Wanneer is de volgende kennismeting en wat oefen je nog", EVERYWHERE),
     cmd("help", "What this bot can do", "Wat deze bot kan", EVERYWHERE),
+    // The rest of the setup (questions, pace, difficulty, extras) is a form; these preselect the subject.
     cmd("battle", "Start a live quiz battle (I read aloud in your voice channel)", "Start een live quiz battle (ik lees voor in je spraakkanaal)", SERVER)
       .addStringOption(lessonOpt(false))
-      .addStringOption((o) => o.setName("reader").setDescription("A whole reader").setDescriptionLocalizations({ nl: "Een hele reader" }).setAutocomplete(true))
-      .addIntegerOption((o) =>
-        o.setName("questions").setDescription("Number of questions (5-20)").setDescriptionLocalizations({ nl: "Aantal vragen (5-20)" }).setMinValue(5).setMaxValue(20),
-      )
-      .addIntegerOption((o) =>
-        o
-          .setName("seconds")
-          .setDescription("Seconds to answer, after the question is read aloud (default 30)")
-          .setDescriptionLocalizations({ nl: "Seconden om te antwoorden, na het voorlezen (standaard 30)" })
-          .addChoices({ name: "10", value: 10 }, { name: "20", value: 20 }, { name: "30", value: 30 }, { name: "60", value: 60 }),
-      ),
+      .addStringOption((o) => o.setName("reader").setDescription("A whole reader").setDescriptionLocalizations({ nl: "Een hele reader" }).setAutocomplete(true)),
     cmd("listen", "Listen to an audio lesson or episode together in voice", "Samen een luisterles of aflevering luisteren in voice", SERVER).addStringOption((o) =>
       o.setName("source").setDescription("What to play").setDescriptionLocalizations({ nl: "Wat ik afspeel" }).setAutocomplete(true).setRequired(true),
     ),

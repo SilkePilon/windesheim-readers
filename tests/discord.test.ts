@@ -216,6 +216,12 @@ describe("command definitions", () => {
     const names = defs.map((d) => d.name).sort();
     for (const n of ["battle", "flashcards", "help", "kennismeting", "leaderboard", "link", "listen", "play", "profile", "quiz", "unlink"]) expect(names).toContain(n);
   });
+
+  test("/battle has no questions or seconds option", () => {
+    // The setup form asks for those; lesson and reader stay as preselects.
+    const battle = defs.find((d) => d.name === "battle")!;
+    expect((battle.options ?? []).map((o) => o.name)).toEqual(["lesson", "reader"]);
+  });
 });
 
 describe("ui helpers and copy", () => {

@@ -15,6 +15,8 @@ export interface Mistake {
 
 /** The question the battle board holds for the current question. `answer` is the option index (mc) or true = Waar (tf). */
 export interface BattleQuestionView {
+  /** Question index in the battle; makes a replayed reveal idempotent. */
+  index?: number;
   prompt: string;
   type: string;
   options?: string[];
@@ -41,7 +43,7 @@ function optionOf(view: BattleQuestionView, value: unknown): { text: string; sha
 interface BattleEntry {
   title: string;
   played: Set<string>;
-  mistakes: Map<string, Mistake[]>;
+  mistakes: Map<string, Map<string, Mistake>>;
   touched: number;
   endedAt: number | null;
 }
@@ -64,13 +66,14 @@ export function createBattleReviews(now: () => number = Date.now) {
       b.title = title;
       b.touched = now();
       const right = optionOf(question, question.answer);
+      const key = question.index != null ? `#${question.index}` : `p:${question.prompt}`;
       for (const id of playerIds) {
         b.played.add(id);
         const r = results[id] ?? null;
         if (r?.correct) continue;
         const given = r ? optionOf(question, r.answer) : null;
-        const list = b.mistakes.get(id) ?? [];
-        list.push({
+        const list = b.mistakes.get(id) ?? new Map<string, Mistake>();
+        list.set(key, {
           prompt: question.prompt,
           given: given?.text ?? (r ? String(r.answer) : null),
           givenShape: given?.shape ?? null,
@@ -90,7 +93,7 @@ export function createBattleReviews(now: () => number = Date.now) {
       sweep();
       const b = battles.get(code);
       if (!b) return null;
-      return { title: b.title, items: [...(b.mistakes.get(participantId) ?? [])], played: b.played.has(participantId) };
+      return { title: b.title, items: [...(b.mistakes.get(participantId)?.values() ?? [])], played: b.played.has(participantId) };
     },
   };
 }
@@ -100,7 +103,7 @@ export const battleReviews = createBattleReviews();
 export const reviews = new SessionStore<{ ownerDiscordId: string; title: string; items: Mistake[]; createdAt: number }>(REVIEW_MS);
 
 /** The wrong answers of a finished (or running) quiz session, in question order. */
-export function quizMistakes(s: QuizSession): Mistake[] {
+export function quizMistakes(s: QuizSession, labels: { true: string; false: string } = { true: TRUE_LABEL, false: FALSE_LABEL }): Mistake[] {
   const out: Mistake[] = [];
   s.questions.forEach((q, i) => {
     if (s.results[i] !== false) return;
@@ -117,9 +120,9 @@ export function quizMistakes(s: QuizSession): Mistake[] {
       const shapes = shapesFor("tf", 2);
       out.push({
         prompt: q.prompt,
-        given: given == null ? null : d.answer ? FALSE_LABEL : TRUE_LABEL,
+        given: given == null ? null : d.answer ? labels.false : labels.true,
         givenShape: given == null ? null : shapes[d.answer ? 1 : 0]!,
-        right: d.answer ? TRUE_LABEL : FALSE_LABEL,
+        right: d.answer ? labels.true : labels.false,
         rightShape: shapes[d.answer ? 0 : 1]!,
         explanation,
       });
@@ -140,6 +143,7 @@ const MAX_PASSES = 3;
 export class MistakeDeck {
   private queue: Mistake[];
   private left: number;
+  /** 1-based; moves on once every card present at the start of a pass has been answered. */
   private _pass = 1;
   private _known = 0;
   readonly total: number;

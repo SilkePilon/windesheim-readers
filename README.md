@@ -33,11 +33,14 @@ An admin uploads a reader PDF. The AI splits it into one lesson per paragraph an
   - **Listening**: the weekly audio episodes of all readers in one place, with resume.
   - **DPD import**: fetch your real kennismeting results from the Datapuntendashboard ([dpd.hbo-ict.org](https://dpd.hbo-ict.org)). DPD mails you a login link; you paste it in, and the server signs in to DPD once, reads the Kennismeting rows of the newest semester and signs out. The link, DPD's session cookie and the session itself are used once in memory and never stored or logged; only the scores are saved, and you can delete them. They show as "Echte kennismetingen" next to the practice table and drive "Zwakke punten".
 - **Discord bot**: the same readers, inside a class's Discord server. Students link their account with `/link` (a one-time code they confirm on the site), so XP, streaks and badges count; anyone else plays as a guest without XP. Each person sees the bot in their own language.
-  - **Quiz Battle in a call** (`/battle`): a live board in the channel with answer buttons, a timer, reveals and a podium card. In a voice channel the bot joins with sound effects and reads each question aloud.
+  - **Quiz Battle in a call** (`/battle`): `/battle` opens a setup form (topic, number of questions, tempo, difficulty, extras; the command itself has no options), then a live picture board in the channel with answer buttons, a timer, reveals and a podium. Afterwards everyone can review their own mistakes. In a voice channel the bot joins with sound effects and reads each question aloud.
   - **Listening together** (`/listen`): the bot plays a Luisterles or a weekly episode in the voice channel, with a control panel (pause, chapters, stop) and short checkpoint questions in between.
   - **Game window** (`/play`): a Discord Activity, the battle as a full screen game inside the call, in the site's look.
   - **Solo practice**: `/quiz`, `/flashcards` (FSRS for linked students), `/lesson`, `/kennismeting`, `/profile` (an image card) and `/leaderboard`. These also work in DMs once a student adds the bot to their own account.
-  - **Daily question** (`/daily`): one question a day in a chosen channel, with a daily streak.
+  - **Daily question** (`/daily`): one question a day in a chosen channel, with a daily streak. `/daily` opens a form for the channel and hour.
+  - **Mistake review**: after a quiz or battle, a button walks through what you got wrong and can turn it into flashcards.
+  - **Pictures and icons**: questions, reveals, lobbies, podiums, profiles and the player panel are pictures drawn on the server, each with alt text. The bot uploads its own icon set (answer shapes and button icons) as application emoji and sets its own profile banner; both fall back quietly if Discord refuses.
+  - **Linked Roles**: server admins can make roles such as "Level 5+" that Discord grants and removes from the student's level, streak and XP. The same OAuth flow links an account in one click.
 - **Link previews**: links pasted in Discord, WhatsApp, Slack, Teams or iMessage show a themed card. A battle link shows a live invite with the room code, host, lesson, player count, status and settings (never player names), rendered on the server with satori and resvg.
 
 **For admins**
@@ -242,14 +245,15 @@ The bot runs inside the same process; there is nothing extra to deploy. Voice wo
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application.
    - **Bot**: reset and copy the token. No privileged intents are needed.
-   - **OAuth2**: copy the client secret, and add a redirect URL (any, for example `https://127.0.0.1`; the Activity does not use it but Discord requires one).
+   - **OAuth2**: copy the client secret, and add a redirect URL (the Activity does not use it but Discord requires one; see step 5 for the Linked Roles URL).
    - **Installation**: enable *Guild Install* and *User Install*.
 2. On the site, open **Admin → Discord**, paste the token (the application id is read from it) and the client secret, and switch the bot on. The status turns green and the slash commands are registered.
 3. Use **Invite** on that page to add the bot to a class server. The invite asks for: view channels, send messages, embed links, attach files, read history, connect, speak, use activities and set voice channel status.
 4. For the game window (Activity), in the portal under **Activities**:
    - enable Activities, and
    - under **URL Mappings** add the four mappings the admin page lists, in that order: `/api`, `/assets` and `/brand` → the same paths on your host, then `/` → `<your host>/activity` last (Discord tries them in order, so `/` first would catch everything). Use the host without `https://`.
-5. Per server, pick which readers it practises, its language and the daily question channel and hour (or use `/daily` in the server, which needs *Manage Server*).
+5. For Linked Roles, add `<APP_URL>/api/discord/oauth/callback` under the portal's **OAuth2 → Redirects** (the admin page shows the exact URL; the client secret from step 2 must be saved there). This is the only manual step: the bot registers the role metadata itself.
+6. Per server, pick which readers it practises, its language and the daily question channel and hour (or use `/daily` in the server, which needs *Manage Server*).
 
 Spoken questions in battles use the voice from **Admin → AI settings**; without a voice key the bot plays sound effects only. Spoken clips are cached under `UPLOAD_DIR/discord-tts` and cleared after 30 days.
 

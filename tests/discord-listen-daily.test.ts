@@ -95,6 +95,25 @@ describe("listening panel", () => {
     }
   });
 
+  test("a right answer beyond the sixth option shows in the last place; its button sends that place", async () => {
+    const { emo } = await import("../server/discord/emoji");
+    const { checkpointOptions } = await import("../server/discord/handlers/listen");
+    const data = { type: "mc" as const, options: ["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"], answer: 7, explanation: "" };
+    const daily = dailyBody({ guildId: "g", day: "2026-12-12", prompt: "P", data, lesson: null, counts: [0, 0, 0, 0, 0, 0], total: 0, correct: 0, closed: false, closesAt: Date.now() + 1e6 }, "nl");
+    const cp = await checkpointView({ guildId: "g", token: "t", q: { prompt: "P", data }, endsAt: Date.now() + 1e4, loc: "nl" });
+    for (const [rows, prefix] of [
+      [daily.rows, "wr:daily:ans:g:2026-12-12:"],
+      [cp.rows, "wr:listen:ans:g:t:"],
+    ] as const) {
+      const buttons = rows.flatMap((r) => (r.toJSON() as any).components);
+      expect(buttons.map((b: any) => b.label)).toEqual(["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Hotel"]);
+      expect(buttons.at(-1).custom_id).toBe(`${prefix}5`);
+      expect(buttons.at(-1).emoji.name).toBe(emo.shapeBtn("star").name);
+    }
+    // The checkpoint grades a pick by its place: the right one is the sixth.
+    expect(checkpointOptions(data, copy("nl")).right).toBe(5);
+  });
+
   test("daily reveal with no answers shows 0% everywhere", async () => {
     expect(dailyPercents([0, 0, 0, 0])).toEqual([0, 0, 0, 0]);
     expect(dailyPercents([6, 3, 3])).toEqual([50, 25, 25]);
@@ -174,12 +193,14 @@ describe("daily posts and answers from before v1.5", () => {
       { id: "dl-mc", lessonId: "dl-lesson", type: "mc", prompt: "Welke?", data: { type: "mc", options: ["A", "B", "C", "D"], answer: 2, explanation: "" } },
       { id: "dl-tf-true", lessonId: "dl-lesson", type: "tf", prompt: "Waar?", data: { type: "tf", answer: true, explanation: "" } },
       { id: "dl-tf-false", lessonId: "dl-lesson", type: "tf", prompt: "Onwaar?", data: { type: "tf", answer: false, explanation: "" } },
+      { id: "dl-hotel", lessonId: "dl-lesson", type: "mc", prompt: "Welk woord?", data: { type: "mc", options: ["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"], answer: 7, explanation: "" } },
     ])
     .onConflictDoNothing()
     .run();
   afterAll(() => {
     db.delete(schema.reader).where(eq(schema.reader.id, "dl-reader")).run(); // its questions and daily posts go with it
     db.delete(schema.discordDailyAnswer).where(eq(schema.discordDailyAnswer.guildId, G)).run();
+    db.delete(schema.discordEvent).where(eq(schema.discordEvent.guildId, G)).run();
   });
   const post = (day: string, questionId: string, extra: { messageId?: string; closed?: boolean } = {}) => {
     db.insert(schema.discordDaily).values({ guildId: G, day, channelId: "c1", questionId, ...extra }).run();
@@ -205,6 +226,31 @@ describe("daily posts and answers from before v1.5", () => {
     answer("2026-12-03", [[true, null], [true, null], [false, null], [false, null], [false, null], [false, 0]]);
     expect(no().counts).toEqual([4, 2]);
     expect([no().total, no().correct]).toEqual([6, 2]);
+  });
+
+  test("a right answer beyond the sixth option: its button counts as right and the post counts it there", async () => {
+    const { onDailyButton } = await import("../server/discord/handlers/daily");
+    const view = post("2026-12-05", "dl-hotel");
+    const click = async (discordId: string, value: number) => {
+      const replies: { content: string }[] = [];
+      const ctx = { me: { discordId, userId: null, name: "Gast", isAdmin: false, locale: null, participant: { id: `discord:${discordId}`, name: "Gast", guest: true } }, loc: "nl", c: copy("nl"), guildId: G, guildLoc: "nl" };
+      await onDailyButton({ reply: async (b: { content: string }) => void replies.push(b), deferUpdate: async () => {} } as never, ctx as never, ["ans", G, "2026-12-05", String(value)]);
+      return replies[0]!.content;
+    };
+    // Hotel shows as the sixth option (place 5); Alfa is the first.
+    expect(await click("dl-1", 5)).toContain("Goed!");
+    expect(await click("dl-2", 0)).toContain("Helaas");
+    const rows = db.select().from(schema.discordDailyAnswer).where(eq(schema.discordDailyAnswer.day, "2026-12-05")).all();
+    expect(rows.map((r) => [r.discordUserId, r.correct, r.choice]).sort()).toEqual([
+      ["dl-1", true, 5],
+      ["dl-2", false, 0],
+    ]);
+    // An answer from before v1.5 that was right lands on the right option too.
+    answer("2026-12-05", [[true, null]]);
+    expect(view().counts).toEqual([1, 0, 0, 0, 0, 2]);
+    expect([view().total, view().correct]).toEqual([3, 2]);
+    const closed = await dailyView({ ...view(), closed: true }, "nl");
+    expect(closed.scene?.alt).toContain("Goed antwoord: Hotel");
   });
 
   test("a post without a picture gets one with a single full edit, and later edits still keep pictures", async () => {

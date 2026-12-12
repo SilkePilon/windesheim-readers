@@ -9,13 +9,16 @@ globalThis.fetch = (async () => new Response(null, { status: 404 })) as unknown 
 const battle = await import("../../server/live/battle");
 const { startBattle, onBattleButton, onBattleCommand, onBattleModal, liveBattles } = await import("../../server/discord/handlers/battle");
 const { copy } = await import("../../server/discord/i18n");
+const { emo } = await import("../../server/discord/emoji");
+const { battleReviews } = await import("../../server/discord/review");
 
 db.insert(schema.reader).values({ id: "r", title: "R", fileName: "r.pdf", status: "ready", published: true }).run();
 db.insert(schema.lesson).values({ id: "l", readerId: "r", code: "1.1A", title: "L", week: 1, position: 0, startPage: 1, endPage: 2, status: "ready" }).run();
-// Eight options: more than there are answer shapes (six).
-const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
+// Eight options: more than there are answer shapes (six), and the right one is the eighth.
+// Every question has the same prompt: the review must still keep each one apart.
+const eight = ["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"];
 for (let i = 0; i < 5; i++)
-  db.insert(schema.question).values({ id: `q${i}`, lessonId: "l", type: "mc", prompt: `Q${i}`, data: { type: "mc", options: eight, answer: 1, explanation: "" } }).run();
+  db.insert(schema.question).values({ id: `q${i}`, lessonId: "l", type: "mc", prompt: "Welk woord?", data: { type: "mc", options: eight, answer: 7, explanation: "" } }).run();
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn: () => boolean, ms = 5000) => {
@@ -43,7 +46,7 @@ function nodes(body: Body) {
 const buttonIds = (body: Body) => nodes(body).filter((o) => o.type === 2 && typeof o.custom_id === "string").map((o) => o.custom_id as string);
 const textOf = (body: Body) => [body.content ?? "", ...nodes(body).filter((o) => o.type === 10).map((o) => String(o.content))].join("\n");
 
-type Board = { state: string; ids: string[]; rows: number[]; answerEmoji: boolean; text: string };
+type Board = { state: string; ids: string[]; rows: number[]; answerEmoji: boolean; answers: { id: string; label: string; emoji: string }[]; alt: string; text: string };
 /** What Discord sends back for an edit: the message, its picture resolved to an attachment. */
 const message = { components: [{ type: 12, items: [{ media: { url: "attachment://scene.png", attachment_id: "1" } }] }] };
 /** Records every board of a battle with the room state at that moment. */
@@ -54,6 +57,8 @@ const recorder = (list: Board[], codeOf: () => string) => async (body: Body) => 
     ids: buttonIds(body),
     rows: all.filter((o) => o.type === 1).map((o) => (o.components ?? []).length),
     answerEmoji: all.filter((o) => o.type === 2 && String(o.custom_id).startsWith("wr:battle:ans:")).every((o) => !!o.emoji?.name),
+    answers: all.filter((o) => o.type === 2 && String(o.custom_id).startsWith("wr:battle:ans:")).map((o) => ({ id: o.custom_id, label: o.label, emoji: o.emoji?.name ?? "" })),
+    alt: String(all.find((o) => o.type === 12)?.items?.[0]?.description ?? ""),
     text: textOf(body),
   });
   return message;
@@ -95,6 +100,8 @@ async function answer(p: typeof host, discordId: string, battleCode: string, ind
   await onBattleButton(i as never, ctxOf(p, discordId) as never, ["ans", battleCode, String(index), String(option)]);
 }
 const lastPanel = (p: typeof host) => panels.get(p.id)?.at(-1) ?? "";
+/** The option a board's answer button sends, found by its label. */
+const optionOf = (b: Board, label: string) => Number(b.answers.find((a) => a.label === label)?.id.split(":").pop() ?? -1);
 const placeLine = copy("nl").battle.place(1).replace(/\d+e$/, ""); // "Je staat nu "
 
 const res = await startBattle({
@@ -119,20 +126,41 @@ out.hostNameEscaped = boards.some((b) => b.state === "lobby" && b.text.includes(
 battle.startRoom(code);
 await until(() => boards.some((b) => b.state === "question"));
 out.questionHasStop = boards.find((b) => b.state === "question")!.ids.includes(stopId);
-// Eight options: one button per shape, at most five to a row, each with its shape.
-const questionBoards = () => boards.filter((b) => b.state === "question");
-out.answerButtons = Math.max(...questionBoards().map((b) => b.ids.filter((id) => id.startsWith(`wr:battle:ans:${code}:`)).length));
+// Eight options: one button per shape on every question board, at most five to a row, each with its shape.
+const questionBoards = () => boards.filter((b) => b.state === "question" && b.answers.length > 0);
+out.answerButtons = questionBoards().length ? Math.min(...questionBoards().map((b) => b.ids.filter((id) => id.startsWith(`wr:battle:ans:${code}:`)).length)) : 0;
 out.answerRowsOk = questionBoards().every((b) => b.rows.every((n) => n <= 5));
 out.answerEmoji = questionBoards().every((b) => b.answerEmoji);
+// The right answer (the eighth option) is on screen, in the last place with the star; its button sends option 7.
+const firstQuestion = questionBoards()[0]!;
+out.shownAnswers = firstQuestion.answers.map((a) => a.label);
+out.rightButton = { option: optionOf(firstQuestion, "Hotel"), star: firstQuestion.answers.at(-1)?.emoji === emo.shapeBtn("star").name };
 
-// Both answer with the buttons (each gets a panel): the reveal follows at once.
-await answer(host, "111", code, 0, 1);
-await answer(player, "222", code, 0, 0);
+// Both answer with the buttons (each gets a panel): the reveal follows at once. The host picks the right one.
+await answer(host, "111", code, 0, optionOf(firstQuestion, "Hotel"));
+await answer(player, "222", code, 0, optionOf(firstQuestion, "Alfa"));
 await until(() => boards.some((b) => b.state === "reveal"));
 out.revealHasStop = boards.find((b) => b.state === "reveal")!.ids.includes(stopId);
 // "Tussenstand" on (the default): the reveal offers the full standings and the panel says your place.
 await until(() => lastPanel(host).includes("+"));
 out.standings = { on: { rankButton: boards.find((b) => b.state === "reveal")!.ids.includes(`wr:battle:rank:${code}`), place: lastPanel(host).includes(placeLine) } };
+// The reveal names the right answer; the player who missed it sees it with its shape, and so does their review.
+const rightAlt = copy("nl").scenes.rightAnswer("Hotel");
+await until(() => boards.some((b) => b.alt.includes(rightAlt)), 3000).catch(() => {});
+out.revealNamesRight = boards.some((b) => b.alt.includes(rightAlt));
+await until(() => lastPanel(player).includes("Helaas"));
+out.playerSeesRight = lastPanel(player).includes(`${emo.shapeTxt("star")} **Hotel**`);
+const firstReview = battleReviews.get(code, player.id)?.items[0];
+out.reviewItem = firstReview && { given: firstReview.given, givenShape: firstReview.givenShape, right: firstReview.right, rightShape: firstReview.rightShape };
+
+// The next question has the same prompt: the player's review keeps both mistakes.
+battle.nextStep(code);
+await until(() => boards.some((b) => b.state === "question" && b.answers.some((a) => a.id.startsWith(`wr:battle:ans:${code}:1:`))));
+const secondQuestion = boards.find((b) => b.state === "question" && b.answers.some((a) => a.id.startsWith(`wr:battle:ans:${code}:1:`)))!;
+await answer(host, "111", code, 1, optionOf(secondQuestion, "Hotel"));
+await answer(player, "222", code, 1, optionOf(secondQuestion, "Bravo"));
+await until(() => battle.getRoom(code)?.state() === "reveal");
+out.reviewItems = battleReviews.get(code, player.id)?.items.map((m) => m.given);
 
 // A player who isn't the host (and can't manage the server) can't stop it…
 const byPlayer = press(stopId);
@@ -145,9 +173,27 @@ const byHost = press(stopId);
 await onBattleButton(byHost.i as never, ctxOf(host, "111") as never, ["stop", code]);
 out.hostStopped = battle.getRoom(code) === null;
 
+type Form = { toJSON(): { custom_id: string; components: Record<string, any>[] } };
+/** Each field's preselected value(s): what Submit sends when nothing is changed. */
+const defaultsOf = (form: Form) =>
+  new Map<string, string[]>(
+    form
+      .toJSON()
+      .components.filter((c) => c.type === 18)
+      .map((c) => [c.component.custom_id, c.component.options.filter((o: { default?: boolean }) => o.default).map((o: { value: string }) => o.value)]),
+  );
+
+// That battle came from the site (no setup form): "Nog een battle" starts from its own lesson and settings,
+// also for a player who never filled in the form here.
+const again: { form?: Form } = {};
+const againPress = { ...press(`wr:battle:again:${code}`).i, member: { voice: { channelId: null } }, showModal: async (m: Form) => void (again.form = m) };
+await onBattleButton(againPress as never, ctxOf(player, "222") as never, ["again", code]);
+if (!again.form) throw new Error("Nog een battle did not open the form");
+const againDefaults = defaultsOf(again.form);
+out.againFromSite = { form: again.form.toJSON().custom_id, count: againDefaults.get("count"), seconds: againDefaults.get("seconds"), difficulty: againDefaults.get("difficulty"), extras: againDefaults.get("extras") };
+
 // /battle without options opens the setup form; submitting it as it comes starts the battle.
 // Discord gives more time to answer than the site (questions are read aloud).
-type Form = { toJSON(): { custom_id: string; components: Record<string, any>[] } };
 const shown: { form?: Form } = {};
 const slash = {
   options: { getString: () => null },
@@ -160,10 +206,7 @@ const other = ctxOf({ id: "discord:333", name: "Other", guest: true }, "333");
 await onBattleCommand(slash as never, other as never);
 if (!shown.form) throw new Error("/battle did not open the form");
 const formJson = shown.form.toJSON();
-/** Each field's preselected value(s): what Submit sends when nothing is changed. */
-const picked = new Map<string, string[]>(
-  formJson.components.filter((c) => c.type === 18).map((c) => [c.component.custom_id, c.component.options.filter((o: { default?: boolean }) => o.default).map((o: { value: string }) => o.value)]),
-);
+const picked = defaultsOf(shown.form);
 const field = (id: string) => {
   const v = picked.get(id);
   if (!v) throw new Error(`no field ${id}`);
@@ -211,7 +254,7 @@ panels.clear();
 battle.joinRoom(quiet, player);
 battle.startRoom(quiet);
 await until(() => quietBoards.some((b) => b.state === "question"));
-await answer(host, "111", quiet, 0, 1);
+await answer(host, "111", quiet, 0, 7);
 await answer(player, "222", quiet, 0, 0);
 await until(() => quietBoards.some((b) => b.state === "reveal"));
 await until(() => lastPanel(host).includes("+"));

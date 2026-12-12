@@ -24,6 +24,7 @@ import {
 } from "discord.js";
 import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "../../db";
+import type { QuestionData } from "../../db/schema";
 import {
   createRoom,
   endRoom,
@@ -96,7 +97,8 @@ type EndMsg = { ranking: Ranked[]; xp: Record<string, number>; badges: Record<st
 interface BoardState {
   room?: RoomMsg;
   countdown?: { endsAt: number };
-  question?: QuestionMsg & { startedAt: number; endsAt: number };
+  /** `data`: the full question (with its answer), for the options shown and the answer buttons. */
+  question?: QuestionMsg & { startedAt: number; endsAt: number; data: QuestionData | null };
   progress?: { answered: number; total: number };
   reveal?: RevealMsg;
   end?: EndMsg;
@@ -104,7 +106,7 @@ interface BoardState {
   nextAt?: number;
 }
 
-/** A Discord player: their language (for their panel) and their answers. */
+/** A Discord player: their language (for their panel) and their answers (`option`: the place it shows in). */
 interface Player {
   loc: Loc;
   answers: Map<number, { option: number; ms: number; position: number }>;
@@ -130,7 +132,8 @@ interface DiscordBattle {
   lessons: Map<string, string>;
   count: number;
   seconds: BattleSettings["questionSeconds"];
-  setup: BattleSetup | null;
+  /** The form's answers, or for a battle from the site what it amounts to: "Nog een battle" starts from it. */
+  setup: BattleSetup;
   voiceChannelId: string | null;
   voice: GuildVoice | null;
   offVoice: () => void;
@@ -189,7 +192,7 @@ export const liveBattles = () =>
 
 // ---------- the setup form ----------
 
-/** "1.1A · Bedrijfskunde" per lesson, and what the battle is about: the lesson, the reader, or everything. */
+/** "1.1A · Bedrijfskunde" per lesson, and what the battle is about (title and lessons). */
 function describe(lessonIds: string[], loc: Loc) {
   const rows = lessonIds.length
     ? db
@@ -201,7 +204,33 @@ function describe(lessonIds: string[], loc: Loc) {
     : [];
   const chips = new Map(rows.map((l) => [l.id, `${l.code} · ${l.title}`]));
   const title = rows.length === 1 ? chips.get(rows[0]!.id)! : new Set(rows.map((l) => l.readerId)).size === 1 ? rows[0]!.reader : copy(loc).form.all;
-  return { chips, title };
+  return { chips, title, rows };
+}
+
+/**
+ * A battle started without the form (from the site) as a setup, so "Nog een battle" starts from
+ * it: its lesson, its reader or everything, the count the form offers nearest to its own, and
+ * its settings.
+ */
+export function setupOf(o: {
+  lessons: { id: string; readerId: string }[];
+  count: number;
+  seconds: BattleSettings["questionSeconds"];
+  settings: Pick<BattleSettings, "difficulty" | "points" | "showScoreboard">;
+  speak: boolean;
+}): BattleSetup {
+  const readers = new Set(o.lessons.map((l) => l.readerId));
+  const source: BattleSetup["source"] = o.lessons.length === 1 ? { lesson: o.lessons[0]!.id } : readers.size === 1 ? { reader: o.lessons[0]!.readerId } : "all";
+  const count = COUNTS.reduce((best, n) => (Math.abs(n - o.count) < Math.abs(best - o.count) ? n : best));
+  return {
+    source,
+    count,
+    seconds: o.seconds,
+    difficulty: o.settings.difficulty,
+    speak: o.speak,
+    lastDouble: o.settings.points === "lastDouble",
+    showScoreboard: o.settings.showScoreboard,
+  };
 }
 
 const readerTitle = (id: string) => db.select({ title: schema.reader.title }).from(schema.reader).where(eq(schema.reader.id, id)).get()?.title ?? id;
@@ -228,8 +257,10 @@ export function battleForm(o: { lesson?: string; reader?: string; last?: BattleS
     modal.setCustomId(lesson ? cid("battle", "form", "l", lesson) : cid("battle", "form", "r", reader!));
     modal.addTextDisplayComponents(new TextDisplayBuilder().setContent(`**${c.source}**\n${md(name)}`));
   } else {
-    const readers = o.readers.slice(0, 24);
-    const chosen = typeof src === "object" && "reader" in src && readers.some((r) => r.id === src.reader) ? src.reader : "all";
+    // At most 25 options: "all" and 24 readers, the last battle's reader always among them.
+    const pre = typeof src === "object" && "reader" in src ? o.readers.find((r) => r.id === src.reader) : undefined;
+    const readers = pre && o.readers.indexOf(pre) >= 24 ? [...o.readers.slice(0, 23), pre] : o.readers.slice(0, 24);
+    const chosen = pre?.id ?? "all";
     modal.setCustomId(cid("battle", "form", "all"));
     modal.addLabelComponents(
       label(c.source, c.sourceHint).setStringSelectMenuComponent(
@@ -387,15 +418,23 @@ async function picture(what: string, draw: () => Promise<Scene>): Promise<Scene 
   }
 }
 
-/** A question's answers in display order (at most six), with their shapes. True/false shows [Waar, Niet waar]. */
-function optionsOf(q: { type: string; options?: string[] }, c: Copy): { labels: string[]; shapes: ShapeName[] } {
-  if (q.type === "tf") return { labels: [c.common.true, c.common.false], shapes: shapesFor("tf", 2) };
-  const labels = capOptions(q.options ?? []);
-  return { labels, shapes: shapesFor("mc", labels.length) };
+type Shown = { labels: string[]; shapes: ShapeName[]; ids: number[] };
+
+/**
+ * A question's answers in display order (at most six, the right one always among them), with
+ * their shapes and the id each one's button sends: the option's index in the question (the
+ * engine grades that), or for true/false 0 for Waar and 1 for Niet waar, shown in that order.
+ */
+function optionsOf(d: QuestionData | null | undefined, c: Copy): Shown {
+  if (d?.type === "tf") return { labels: [c.common.true, c.common.false], shapes: shapesFor("tf", 2), ids: [0, 1] };
+  if (d?.type !== "mc") return { labels: [], shapes: [], ids: [] };
+  const { options, index } = capOptions(d.options, d.answer);
+  return { labels: options, shapes: shapesFor("mc", options.length), ids: index };
 }
-/** The answer value of option `i` (true/false: Waar is true). */
-const valueAt = (type: string, i: number) => (type === "tf" ? i === 0 : i);
-const indexOf = (type: string, value: unknown) => (type === "tf" ? (value === true ? 0 : 1) : Number(value));
+/** The answer value a button id sends (true/false: 0 is Waar, true). */
+const valueAt = (type: string, id: number) => (type === "tf" ? id === 0 : id);
+/** The place an answer value shows in (-1: not shown). */
+const placeOf = (o: Shown, type: string, value: unknown) => o.ids.indexOf(type === "tf" ? (value === true ? 0 : 1) : Number(value));
 
 function lobbyChips(b: DiscordBattle) {
   const c = copy(b.loc);
@@ -426,7 +465,7 @@ function questionPicture(b: DiscordBattle, index: number, total: number, doubled
   let scene = b.questionScenes.get(key);
   if (!scene) {
     const c = copy(b.loc);
-    const { labels, shapes } = optionsOf({ type: q.data.type, options: q.data.type === "mc" ? q.data.options : [] }, c);
+    const { labels, shapes } = optionsOf(q.data, c);
     scene = picture("question", () =>
       questionScene({ theme: "battle", chips: questionChips(b, c, index, total, q.lessonId, doubled), prompt: q.prompt, kind: "choice", options: labels, shapes }, b.loc),
     );
@@ -452,12 +491,13 @@ async function revealPicture(b: DiscordBattle, r: RevealMsg): Promise<Scene | nu
   const shown = b.board.question;
   if (!q || !shown) return null;
   const c = copy(b.loc);
-  const { labels, shapes } = optionsOf(shown.question, c);
+  const o = optionsOf(q.data, c);
+  const { labels, shapes } = o;
   const results = Object.values(r.results);
   return picture("reveal", async () => {
     // Who picked what, in ranking order.
     const pickers = await people(r.ranking.filter((p) => r.results[p.id]));
-    const picks = labels.map((_, i) => pickers.filter((p) => r.results[p.id]?.answer === valueAt(q.data.type, i)));
+    const picks = labels.map((_, i) => pickers.filter((p) => r.results[p.id]?.answer === valueAt(q.data.type, o.ids[i]!)));
     return revealScene(
       {
         theme: "battle",
@@ -465,7 +505,7 @@ async function revealPicture(b: DiscordBattle, r: RevealMsg): Promise<Scene | nu
         prompt: q.prompt,
         options: labels,
         shapes,
-        correct: [indexOf(q.data.type, r.correctAnswer)],
+        correct: [placeOf(o, q.data.type, r.correctAnswer)],
         picks,
         summary: c.scenes.score(results.filter((res) => res?.correct).length, results.length),
       },
@@ -527,8 +567,8 @@ async function lobbyView(b: DiscordBattle, c: Copy, ready: boolean): Promise<Vie
   return { scene, blocks: [!scene && `**${md(b.title)}** · ${c.scenes.joinCode} **${b.code}**`, status], rows: [row(...items)] };
 }
 
-function answerRows(b: DiscordBattle, index: number, labels: string[], shapes: ShapeName[]): Row[] {
-  const buttons = labels.map((l, i) => button(cid("battle", "ans", b.code, index, i), clip(l, 60) || "?", ButtonStyle.Secondary, { emoji: emo.shapeBtn(shapes[i]!) }));
+function answerRows(b: DiscordBattle, index: number, { labels, shapes, ids }: Shown): Row[] {
+  const buttons = labels.map((l, i) => button(cid("battle", "ans", b.code, index, ids[i]!), clip(l, 60) || "?", ButtonStyle.Secondary, { emoji: emo.shapeBtn(shapes[i]!) }));
   if (buttons.length <= 5) return [row(...buttons)];
   const half = Math.ceil(buttons.length / 2);
   return [row(...buttons.slice(0, half)), row(...buttons.slice(half))];
@@ -536,20 +576,20 @@ function answerRows(b: DiscordBattle, index: number, labels: string[], shapes: S
 
 async function questionView(b: DiscordBattle, c: Copy, q: NonNullable<BoardState["question"]>): Promise<View> {
   const scene = await questionPicture(b, q.index, q.total, q.doubled);
-  const { labels, shapes } = optionsOf(q.question, c);
+  const shown = optionsOf(q.data, c);
   const progress = b.board.progress;
   const status = line(`${emo.txt("timer")} ${c.battle.closes(relTime(q.endsAt))}`, c.battle.answered(progress?.answered ?? 0, progress?.total ?? b.board.room?.players.length ?? 0));
-  return { scene, blocks: [!scene && `**${md(q.question.prompt)}**`, status], rows: [...answerRows(b, q.index, labels, shapes), row(stopButton(b))] };
+  return { scene, blocks: [!scene && `**${md(q.question.prompt)}**`, status], rows: [...answerRows(b, q.index, shown), row(stopButton(b))] };
 }
 
 async function revealView(b: DiscordBattle, c: Copy, q: NonNullable<BoardState["question"]>, r: RevealMsg): Promise<View> {
   const scene = b.revealScene?.index === r.index ? await b.revealScene.scene : null;
-  const { labels } = optionsOf(q.question, c);
+  const o = optionsOf(q.data, c);
   const explanation = r.explanation?.replace(/\s+/g, " ").trim();
   return {
     scene,
     blocks: [
-      !scene && `${emo.txt("correct")} ${c.scenes.rightAnswer(md(labels[indexOf(q.question.type, r.correctAnswer)] ?? ""))}`,
+      !scene && `${emo.txt("correct")} ${c.scenes.rightAnswer(md(o.labels[placeOf(o, q.question.type, r.correctAnswer)] ?? ""))}`,
       explanation && quoteBlock(explanation, 600),
       standingsShown(b) && r.ranking.length > 0 && `${emo.txt("crown")} ${topThree(c, r.ranking)}`,
       !!b.board.nextAt && q.index + 1 < q.total && line(`${emo.txt("timer")} ${c.battle.nextIn(relTime(b.board.nextAt))}`),
@@ -637,13 +677,13 @@ function panelBody(b: DiscordBattle, pid: string): PanelBody {
   if (st.closed) return { blocks: [`${emo.txt("battle")} ${c.battle.closed}`], rows: [row(reviewButton(b.code, c))] };
   const q = st.question;
   if (!q) return { blocks: [line(notice) || c.battle.title] };
-  const { labels, shapes } = optionsOf(q.question, c);
-  const answer = (i: number) => `${emo.shapeTxt(shapes[i] ?? "triangle")} **${md(clip(labels[i] ?? "", 80))}**`;
+  const o = optionsOf(q.data, c);
+  const answer = (i: number) => `${emo.shapeTxt(o.shapes[i] ?? "triangle")} **${md(clip(o.labels[i] ?? "", 80))}**`;
   // Revealed: the next question replaces `st.question`, so this is still the latest result.
   const r = st.reveal?.index === q.index ? st.reveal : null;
   if (r) {
     const res = r.results[pid];
-    const right = answer(indexOf(q.question.type, r.correctAnswer));
+    const right = answer(placeOf(o, q.question.type, r.correctAnswer));
     const me = r.ranking.find((x) => x.id === pid);
     const before = b.prevRanks.get(pid);
     const move = me && before !== undefined && before !== me.rank ? (before > me.rank ? c.battle.up(before - me.rank) : c.battle.down(me.rank - before)) : null;
@@ -667,7 +707,8 @@ const updatePanels = (b: DiscordBattle) => {
 function recordMistakes(b: DiscordBattle, r: RevealMsg) {
   const q = roomQuestion(b.code, r.index);
   if (!q) return;
-  const view = { prompt: q.prompt, type: q.data.type, options: q.data.type === "mc" ? q.data.options : undefined, answer: r.correctAnswer, explanation: r.explanation };
+  // The index keeps two questions with the same prompt apart.
+  const view = { index: r.index, prompt: q.prompt, type: q.data.type, options: q.data.type === "mc" ? q.data.options : undefined, answer: r.correctAnswer, explanation: r.explanation };
   battleReviews.reveal(b.code, b.title, view, r.results, Object.keys(r.results));
 }
 
@@ -678,7 +719,7 @@ function spokenText(b: DiscordBattle, index: number) {
   if (!q) return null;
   const c = copy(b.loc);
   const d = q.data;
-  const opts = d.type === "mc" ? ` ${c.battle.spokenOptions(capOptions(d.options))}` : d.type === "tf" ? ` ${c.battle.spokenOptions([c.common.true, c.common.false])}` : "";
+  const opts = d.type === "mc" || d.type === "tf" ? ` ${c.battle.spokenOptions(optionsOf(d, c).labels)}` : "";
   return c.battle.spoken(index + 1, q.prompt) + opts;
 }
 
@@ -760,7 +801,7 @@ function onRoomEvent(b: DiscordBattle, msg: BattleEvent) {
     case "question": {
       const now = Date.now();
       const q = msg as unknown as QuestionMsg;
-      st.question = { ...q, startedAt: now, endsAt: now + Number(q.durationMs) };
+      st.question = { ...q, startedAt: now, endsAt: now + Number(q.durationMs), data: roomQuestion(b.code, Number(q.index))?.data ?? null };
       st.progress = { answered: 0, total: st.room?.players.length ?? 0 };
       st.nextAt = undefined;
       scheduleEdit(b, true);
@@ -839,7 +880,7 @@ export interface StartBattleInput {
   lessonIds: string[];
   count: number;
   seconds: BattleSettings["questionSeconds"];
-  /** The setup form's answers; battles started from the site use the defaults. */
+  /** The setup form's answers. Battles started from the site use the defaults; "Nog een battle" then starts from `setupOf` the battle. */
   setup?: BattleSetup;
   voiceChannelId: string | null;
   /** The interaction that started it (its reply becomes the board); else the board is posted. */
@@ -872,6 +913,7 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
   const snapshot = room.snapshot() as RoomMsg;
   const about = describe(input.lessonIds, loc);
   const guild = getClient()?.guilds.cache.get(input.guildId) ?? null;
+  const speak = settingsG.speak && (s?.speak ?? true) && (await ttsAvailable());
   const b: DiscordBattle = {
     code: room.code,
     guildId: input.guildId,
@@ -888,11 +930,11 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
     lessons: about.chips,
     count: Number(snapshot?.total ?? input.count),
     seconds: input.seconds,
-    setup: s ?? null,
+    setup: s ?? setupOf({ lessons: about.rows, count: input.count, seconds: input.seconds, settings: snapshot.settings, speak }),
     voiceChannelId: settingsG.voice ? input.voiceChannelId : null,
     voice: null,
     offVoice: () => {},
-    speak: settingsG.speak && (s?.speak ?? true) && (await ttsAvailable()),
+    speak,
     board: { room: snapshot },
     lastEdit: 0,
     editTimer: null,
@@ -914,7 +956,7 @@ export async function startBattle(input: StartBattleInput): Promise<StartBattleR
   };
   board = b;
   battles.set(b.code, b);
-  if (s) remember(setups, b.code, s);
+  remember(setups, b.code, b.setup);
   b.unsubscribe = observeRoom(b.code, (msg) => onRoomEvent(b, msg));
 
   // The board: the interaction's reply, or a new message in the channel.
@@ -1072,6 +1114,7 @@ export async function onBattleButton(i: ButtonInteraction, ctx: Ctx, args: strin
   }
   if (action === "ans") {
     const index = Number(a);
+    // The option's index in the question (true/false: 0 is Waar); the panel shows its place.
     const option = Number(bArg);
     // Late joiners play from the question they answer.
     if (!roomPlayers(code!).some((p) => p.id === pid)) joinRoom(code!, ctx.me.participant);
@@ -1087,7 +1130,7 @@ export async function onBattleButton(i: ButtonInteraction, ctx: Ctx, args: strin
       if (!b.panels.fresh(pid)) return say("timer", msg);
       player.notice = msg;
     } else {
-      player.answers.set(index, { option, ms, position: b.board.progress?.answered ?? 1 });
+      player.answers.set(index, { option: optionsOf(q?.data, c).ids.indexOf(option), ms, position: b.board.progress?.answered ?? 1 });
     }
     // The panel is drawn when it is sent: if this answer was the last one, it already shows the result.
     return b.panels.click(pid, i, () => panelBody(b, pid));

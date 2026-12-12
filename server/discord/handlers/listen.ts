@@ -20,7 +20,7 @@ import { db, schema } from "../../db";
 import type { QuestionData } from "../../db/schema";
 import { chapterPath } from "../../ai/audio";
 import { episodeChapterPath } from "../../ai/episodes";
-import { checkAnswer, shuffle } from "../../lib/answers";
+import { shuffle } from "../../lib/answers";
 import { award } from "../../routes/learn";
 import { people } from "../avatars";
 import { getClient } from "../client";
@@ -64,7 +64,8 @@ interface Checkpoint {
   token: string;
   questionId: string;
   message: Message | null;
-  answers: Map<string, unknown>;
+  /** Each player's pick: the place of the option they clicked (see checkpointOptions). */
+  answers: Map<string, number>;
   /** Display names and the ephemeral "locked in" replies, to show each player's result at the reveal. */
   names: Map<string, string>;
   replies: Map<string, ButtonInteraction>;
@@ -331,11 +332,14 @@ function pickCheckpointQuestion(s: ListenSession) {
 
 type CheckpointData = Extract<QuestionData, { type: "mc" | "tf" }>;
 
-/** The options as shown (at most six; true/false: Waar, Niet waar), the index of the right one, and each one's answer value. */
-function checkpointOptions(d: CheckpointData, c: Copy) {
+/**
+ * The options as shown (at most six, the right one always among them; true/false: Waar, Niet
+ * waar), the place of the right one, and the value each one's button sends.
+ */
+export function checkpointOptions(d: CheckpointData, c: Copy) {
   if (d.type === "tf") return { options: [c.common.true, c.common.false], right: d.answer ? 0 : 1, shapes: shapesFor("tf", 2), values: [1, 0] };
-  const options = capOptions(d.options);
-  return { options, right: d.answer, shapes: shapesFor("mc", options.length), values: options.map((_, i) => i) };
+  const { options, index } = capOptions(d.options, d.answer);
+  return { options, right: index.indexOf(d.answer), shapes: shapesFor("mc", options.length), values: options.map((_, i) => i) };
 }
 
 /** The checkpoint question: gold picture, shape buttons and "Sluit <t:R>". */
@@ -394,13 +398,12 @@ async function runCheckpoint(s: ListenSession) {
   await waited;
   s.voice.stop();
   // Reveal and award.
-  const correctIds = [...cp.answers].filter(([, v]) => checkAnswer(q.data, v)).map(([id]) => id);
+  const correctIds = [...cp.answers].filter(([, at]) => at === opts.right).map(([id]) => id);
   const links = linkedUsers(correctIds);
   for (const uid of links.values()) await award(uid, CHECKPOINT_XP, "discord_checkpoint").catch(() => {});
-  const picked = (v: unknown) => (d.type === "tf" ? (v ? 0 : 1) : Number(v));
   const everyone = await people([...cp.answers.keys()].map((id) => ({ id: `discord:${id}`, name: cp.names.get(id) ?? "" })));
   const picks: Person[][] = opts.options.map(() => []);
-  [...cp.answers].forEach(([, v], k) => picks[picked(v)]?.push(everyone[k]!));
+  [...cp.answers].forEach(([, at], k) => picks[at]?.push(everyone[k]!));
   try {
     const scene = await revealScene(
       { theme: "checkpoint", title: c.listen.checkpoint, chips: [], prompt: q.prompt, options: opts.options, shapes: opts.shapes, correct: [opts.right], picks, summary: c.listen.cpAnswers(correctIds.length, cp.answers.size) },
@@ -636,13 +639,13 @@ export async function onListenButton(i: ButtonInteraction, ctx: Ctx, args: strin
     if (cp.answers.has(ctx.me.discordId)) return i.reply(note("timer", c.battle.already, { ephemeral: true }));
     const q = db.select().from(schema.question).where(eq(schema.question.id, cp.questionId)).get();
     if (!q || (q.data.type !== "tf" && q.data.type !== "mc")) return i.deferUpdate();
-    const v = q.data.type === "tf" ? Number(value) === 1 : Number(value);
-    cp.answers.set(ctx.me.discordId, v);
+    // Kept as the place of the option: the reveal grades and draws by place.
+    const o = checkpointOptions(q.data, copy(s.loc));
+    const at = o.values.indexOf(Number(value));
+    cp.answers.set(ctx.me.discordId, at);
     cp.names.set(ctx.me.discordId, ctx.me.name);
     const listeners = humansIn(s).map((m) => m.id);
     if (listeners.length && listeners.every((id) => cp.answers.has(id))) cp.done();
-    const o = checkpointOptions(q.data, copy(s.loc));
-    const at = o.values.indexOf(Number(value));
     const mark = `${emo.shapeTxt(o.shapes[at]!)} ${md(clip(o.options[at] ?? "", 60))}`;
     cp.replies.set(ctx.me.discordId, i);
     return i.reply(note("target", c.battle.lockedIn(mark), { ephemeral: true }));

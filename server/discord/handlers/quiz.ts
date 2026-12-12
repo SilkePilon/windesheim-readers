@@ -26,7 +26,7 @@ import { logEvent } from "../events";
 import { emo } from "../emoji";
 import { quizMistakes, reviews } from "../review";
 import { answerScene, questionScene, quizResultScene, revealScene } from "../scenes";
-import { capOptions, shapesFor, type ShapeName } from "../shapes";
+import { capOptions, shapeOf, shapesFor, type ShapeName } from "../shapes";
 import { ButtonStyle, button, cid, clip, cmd, line, linkButton, note, quoteBlock, row, siteUrl, type SceneMessage } from "../ui";
 import { deliver } from "./deliver";
 
@@ -52,7 +52,7 @@ const sessions = new SessionStore<QuizSession>(45 * 60_000);
 export function answerText(d: QuestionData, c: Copy): string {
   switch (d.type) {
     case "mc":
-      return `${emo.shapeTxt(shapesFor("mc", d.options.length)[d.answer] ?? "triangle")} ${d.options[d.answer]}`;
+      return `${emo.shapeTxt(shapeOf(d.options, d.answer, d.answer) ?? "triangle")} ${d.options[d.answer]}`;
     case "tf":
       return d.answer ? c.common.true : c.common.false;
     case "fill":
@@ -107,13 +107,17 @@ function chipsOf(s: QuizSession, c: Copy) {
   return [c.quiz.chip(s.index + 1, s.questions.length), clip(`${s.lesson.code} ${s.lesson.title}`, 40)];
 }
 
-/** The options a choice question shows (at most six): Waar / Niet waar for true/false. */
-function choiceOf(d: QuestionData, c: Copy): { options: string[]; shapes: ShapeName[]; right: number } | null {
+/**
+ * The options a choice question shows (at most six, the right one always among them): Waar / Niet
+ * waar for true/false. `right` is the place of the right one; `index` maps a place to the option
+ * in the question (multiple choice).
+ */
+function choiceOf(d: QuestionData, c: Copy): { options: string[]; shapes: ShapeName[]; right: number; index: number[] } | null {
   if (d.type === "mc") {
-    const options = capOptions(d.options);
-    return { options, shapes: shapesFor("mc", options.length), right: d.answer };
+    const { options, index } = capOptions(d.options, d.answer);
+    return { options, shapes: shapesFor("mc", options.length), right: index.indexOf(d.answer), index };
   }
-  if (d.type === "tf") return { options: [c.common.true, c.common.false], shapes: shapesFor("tf", 2), right: d.answer ? 0 : 1 };
+  if (d.type === "tf") return { options: [c.common.true, c.common.false], shapes: shapesFor("tf", 2), right: d.answer ? 0 : 1, index: [] };
   return null;
 }
 
@@ -276,7 +280,12 @@ export async function onQuizButton(i: ButtonInteraction, ctx: Ctx, args: string[
   if (!q || index !== s.index) return i.deferUpdate();
   if (action === "a") {
     const v = Number(cArg);
-    if (q.data.type === "mc") return answer(i, ctx, sid, s, index, v, `${letter(v)}. ${q.data.options[v] ?? ""}`, { mine: v, yours: q.data.options[v] ?? "" });
+    if (q.data.type === "mc") {
+      // The button holds the place it shows in; the answer is the option there.
+      const shown = choiceOf(q.data, ctx.c)!;
+      const text = shown.options[v] ?? "";
+      return answer(i, ctx, sid, s, index, shown.index[v] ?? -1, `${letter(v)}. ${text}`, { mine: v, yours: text });
+    }
     if (q.data.type === "tf") {
       const label = v === 1 ? ctx.c.common.true : ctx.c.common.false;
       return answer(i, ctx, sid, s, index, v === 1, label, { mine: v === 1 ? 0 : 1, yours: label });

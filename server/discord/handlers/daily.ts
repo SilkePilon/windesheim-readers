@@ -19,7 +19,7 @@ import {
 import { and, count, desc, eq, gte, inArray, lt, notInArray } from "drizzle-orm";
 import { db, schema } from "../../db";
 import type { QuestionData } from "../../db/schema";
-import { checkAnswer, shuffle } from "../../lib/answers";
+import { shuffle } from "../../lib/answers";
 import { dayKey, hourInTz, previousDay, startOfDay } from "../../lib/time";
 import { award } from "../../routes/learn";
 import { getClient } from "../client";
@@ -55,11 +55,14 @@ export interface DailyViewData {
   closesAt: number;
 }
 
-/** The options as shown (at most six; true/false: Waar, Niet waar) and the index of the right one. */
+/**
+ * The options as shown (at most six, the right one always among them; true/false: Waar, Niet
+ * waar) and the place of the right one. Buttons, answers (`choice`) and counts use these places.
+ */
 function optionsOf(data: DailyData, c: Copy) {
   if (data.type === "tf") return { options: [c.common.true, c.common.false], right: data.answer ? 0 : 1, shapes: shapesFor("tf", 2) };
-  const options = capOptions(data.options);
-  return { options, right: data.answer, shapes: shapesFor("mc", options.length) };
+  const { options, index } = capOptions(data.options, data.answer);
+  return { options, right: index.indexOf(data.answer), shapes: shapesFor("mc", options.length) };
 }
 
 /** The right answer with its shape, for an ephemeral answer. */
@@ -136,8 +139,10 @@ export function viewOf(d: Daily): DailyViewData | null {
     .where(and(eq(schema.discordDailyAnswer.guildId, d.guildId), eq(schema.discordDailyAnswer.day, d.day)))
     .groupBy(schema.discordDailyAnswer.choice, schema.discordDailyAnswer.correct)
     .all();
-  const nOptions = q.data.type === "mc" ? capOptions(q.data.options).length : 2;
-  const right = q.data.type === "mc" ? q.data.answer : q.data.answer ? 0 : 1;
+  // Counted by the place each option shows in (see optionsOf).
+  const places = q.data.type === "mc" ? capOptions(q.data.options, q.data.answer).index : [0, 1];
+  const right = q.data.type === "mc" ? places.indexOf(q.data.answer) : q.data.answer ? 0 : 1;
+  const nOptions = places.length;
   const counts = Array.from({ length: nOptions }, () => 0);
   for (const r of rows) {
     // Answers from before v1.5 have no choice: a right one picked the right option and a wrong
@@ -362,9 +367,9 @@ export async function onDailyButton(i: ButtonInteraction, ctx: Ctx, args: string
   if (!d || d.closed) return i.reply(note("timer", c.daily.closed, { ephemeral: true }));
   const q = db.select().from(schema.question).where(eq(schema.question.id, d.questionId)).get();
   if (!q || (q.data.type !== "mc" && q.data.type !== "tf")) return i.deferUpdate();
-  const answer = q.data.type === "tf" ? Number(value) === 1 : Number(value);
-  const choice = q.data.type === "tf" ? (answer ? 0 : 1) : Number(value);
-  const correct = checkAnswer(q.data, answer);
+  // The button holds the place it shows in (true/false: 1 is Waar, in the first place).
+  const choice = q.data.type === "tf" ? (Number(value) === 1 ? 0 : 1) : Number(value);
+  const correct = choice === optionsOf(q.data, c).right;
   const inserted = db.insert(schema.discordDailyAnswer).values({ guildId: d.guildId, day: d.day, discordUserId: ctx.me.discordId, correct, choice }).onConflictDoNothing().returning().all();
   if (!inserted.length) return i.reply(note("timer", c.daily.already, { ephemeral: true }));
   let xp = 0;

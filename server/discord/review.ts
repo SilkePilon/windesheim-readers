@@ -2,7 +2,7 @@
 // (never written to question_result) and shown as text plus a Leitner mini-round.
 import type { QuizSession } from "./handlers/quiz";
 import { SessionStore } from "./context";
-import { shapesFor, type ShapeName } from "./shapes";
+import { shapeOf, shapesFor, type ShapeName } from "./shapes";
 
 /**
  * One wrong (or missing) answer. True/false answers of a battle are kept as true/false and
@@ -46,7 +46,8 @@ function optionOf(view: BattleQuestionView, value: unknown): { text: string | bo
   }
   const options = view.options ?? [];
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= options.length) return null;
-  return { text: options[value]!, shape: shapesFor("mc", options.length)[value] ?? null };
+  // The shape it had on screen: a question with more than six options shows the right one in place of the sixth.
+  return { text: options[value]!, shape: shapeOf(options, Number(view.answer), value) };
 }
 
 interface BattleEntry {
@@ -122,8 +123,14 @@ export function quizMistakes(s: QuizSession, labels: TfLabels = { true: TRUE_LAB
     if (d.type === "mc") {
       const text = given == null ? null : given.replace(/^[A-Z]\.\s+/, "");
       const idx = text == null ? -1 : d.options.indexOf(text);
-      const shapes = shapesFor("mc", d.options.length);
-      out.push({ prompt: q.prompt, given: text, givenShape: idx >= 0 ? (shapes[idx] ?? null) : null, right: d.options[d.answer] ?? "", rightShape: shapes[d.answer] ?? null, explanation });
+      out.push({
+        prompt: q.prompt,
+        given: text,
+        givenShape: idx >= 0 ? shapeOf(d.options, d.answer, idx) : null,
+        right: d.options[d.answer] ?? "",
+        rightShape: shapeOf(d.options, d.answer, d.answer),
+        explanation,
+      });
     } else if (d.type === "tf") {
       // A wrong true/false answer is always the opposite of the right one.
       const shapes = shapesFor("tf", 2);

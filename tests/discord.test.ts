@@ -319,13 +319,29 @@ describe("reading questions aloud", async () => {
 });
 
 describe("redesign contracts", async () => {
-  const { shapesFor, SHAPE_ORDER } = await import("../server/discord/shapes");
+  const { capOptions, shapeOf, shapesFor, SHAPE_ORDER } = await import("../server/discord/shapes");
 
   test("shapes: multiple choice follows the site's order, true/false is Waar=diamond", () => {
     expect(shapesFor("mc", 4)).toEqual(["triangle", "diamond", "circle", "square"]);
     expect(shapesFor("mc", 6)).toEqual(["triangle", "diamond", "circle", "square", "hexagon", "star"]);
     expect(shapesFor("tf", 2)).toEqual(["diamond", "triangle"]);
     expect(SHAPE_ORDER).toHaveLength(6);
+  });
+
+  test("shapes: more options than shapes keeps the right answer on screen", () => {
+    const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    // Six or fewer: all of them, as they are.
+    expect(capOptions(["a", "b", "c"], 2)).toEqual({ options: ["a", "b", "c"], index: [0, 1, 2] });
+    // The right answer among the first six: the first six.
+    expect(capOptions(eight, 5)).toEqual({ options: ["a", "b", "c", "d", "e", "f"], index: [0, 1, 2, 3, 4, 5] });
+    // The right answer further down: the first five and the right one, in the last place.
+    expect(capOptions(eight, 7)).toEqual({ options: ["a", "b", "c", "d", "e", "h"], index: [0, 1, 2, 3, 4, 7] });
+    expect(capOptions(eight, 6)).toEqual({ options: ["a", "b", "c", "d", "e", "g"], index: [0, 1, 2, 3, 4, 6] });
+    // An option's shape is that of the place it shows in; one that isn't shown has none.
+    expect(shapeOf(eight, 7, 7)).toBe("star");
+    expect(shapeOf(eight, 7, 1)).toBe("diamond");
+    expect(shapeOf(eight, 7, 5)).toBeNull();
+    expect(shapeOf(["a", "b"], 0, 1)).toBe("diamond");
   });
 
   test("config: sync state round-trips and survives a config update", () => {

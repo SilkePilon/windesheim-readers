@@ -6,7 +6,7 @@ import { db, runMigrations, schema } from "../server/db";
 import { DISCORD_DEFAULT_SECONDS } from "../shared/battle";
 
 runMigrations();
-const { battleForm, GamePanels, readSetup } = await import("../server/discord/handlers/battle");
+const { battleForm, GamePanels, readSetup, setupOf } = await import("../server/discord/handlers/battle");
 const { copy } = await import("../server/discord/i18n");
 type BattleSetup = import("../server/discord/handlers/battle").BattleSetup;
 
@@ -53,6 +53,12 @@ test("battle engine: guests, auto-advance, observers and Activity instances", as
     expect(r.plainDuration).toBe(20_000);
     expect(r.readingDuration).toBe(14_000);
     expect(r.readingAsked).toEqual([0]);
+    // Read aloud: 500 for a right answer, a speed bonus of up to 500 counted after the reading
+    // over the answer time, and +50 per answer in a streak (each player's first answer here).
+    expect(r.readingPoints).toEqual([1000, 1000, 750]);
+    // The site (no reading): exactly the old sum, the bonus over the answer time from the start.
+    expect(r.plainPoints).toEqual([500 + Math.round((500 * 7_500) / 10_000), 500 + Math.round((500 * 5_000) / 10_000)]);
+    expect(r.brokenReading).toEqual({ duration: 10_000, logged: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -76,10 +82,20 @@ test("discord battle board: the host can stop it during questions and reveals", 
       playerRefused: true,
       hostStopped: true,
       defaultSeconds: 30,
-      // More options than shapes: the first six, each with its shape, at most five buttons a row.
+      // More options than shapes: six on every question board, each with its shape, at most five buttons a row.
       answerButtons: 6,
       answerRowsOk: true,
       answerEmoji: true,
+      // The right answer is the eighth option: it shows in the last place (the star) and its button sends 7.
+      shownAnswers: ["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Hotel"],
+      rightButton: { option: 7, star: true },
+      revealNamesRight: true,
+      playerSeesRight: true,
+      reviewItem: { given: "Alfa", givenShape: "triangle", right: "Hotel", rightShape: "star" },
+      // Two questions with the same prompt are two mistakes.
+      reviewItems: ["Alfa", "Bravo"],
+      // A battle from the site: "Nog een battle" keeps its lesson and settings.
+      againFromSite: { form: "wr:battle:form:l:l", count: ["5"], seconds: ["10"], difficulty: ["mixed"], extras: ["showScoreboard"] },
       // The host's name keeps its markdown characters as typed.
       hostNameEscaped: true,
       refusalEscaped: true,
@@ -171,6 +187,31 @@ describe("battle setup form", () => {
     const again = json({ last: { ...last, source: { lesson: "bf-l1" } }, speech: true, readers, loc: "nl" });
     expect(again.custom_id).toBe("wr:battle:form:l:bf-l1");
     expect(again.components[0]!.type).toBe(10);
+  });
+
+  test("Nog een battle keeps a reader that is not among the first 24", () => {
+    const last: BattleSetup = { source: { reader: "r27" }, count: 10, seconds: 30, difficulty: "mixed", speak: true, lastDouble: false, showScoreboard: true };
+    const source = fields(json({ last, speech: false, readers, loc: "nl" })).source!;
+    expect(picked(source)).toEqual(["r27"]);
+    // Still at most 25 options: "all" and 24 readers.
+    expect(source.component.options).toHaveLength(25);
+    expect(source.component.options.map((o) => o.value).slice(0, 2)).toEqual(["all", "r0"]);
+    // A reader among the first 24 changes nothing.
+    const near = fields(json({ last: { ...last, source: { reader: "r3" } }, speech: false, readers, loc: "nl" })).source!;
+    expect(near.component.options.map((o) => o.value)).toEqual(["all", ...readers.slice(0, 24).map((r) => r.id)]);
+    expect(picked(near)).toEqual(["r3"]);
+  });
+
+  test("a battle started without the form becomes a setup: its subject and settings", () => {
+    const settings = { difficulty: "hard" as const, points: "lastDouble" as const, showScoreboard: false };
+    const of = (lessons: { id: string; readerId: string }[], count = 10) => setupOf({ lessons, count, seconds: 20, settings, speak: true });
+    expect(of([{ id: "l1", readerId: "r1" }])).toEqual({ source: { lesson: "l1" }, count: 10, seconds: 20, difficulty: "hard", speak: true, lastDouble: true, showScoreboard: false });
+    expect(of([{ id: "l1", readerId: "r1" }, { id: "l2", readerId: "r1" }]).source).toEqual({ reader: "r1" });
+    expect(of([{ id: "l1", readerId: "r1" }, { id: "l2", readerId: "r2" }]).source).toBe("all");
+    expect(of([]).source).toBe("all");
+    // Any count from the site becomes the nearest one the form offers.
+    expect([5, 7, 8, 12, 13, 17, 18, 20].map((n) => of([], n).count)).toEqual([5, 5, 10, 10, 15, 15, 20, 20]);
+    expect(setupOf({ lessons: [], count: 10, seconds: 30, settings: { difficulty: "mixed", points: "allDouble", showScoreboard: true }, speak: false })).toMatchObject({ lastDouble: false, speak: false, showScoreboard: true });
   });
 
   test("the submitted form reads back as a setup; a missing or odd field falls back", () => {

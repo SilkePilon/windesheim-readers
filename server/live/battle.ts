@@ -218,7 +218,8 @@ function answeredCount(r: Room) {
 function readingTime(r: Room) {
   try {
     return Math.max(0, Math.round(r.readingMs?.(r.index) ?? 0));
-  } catch {
+  } catch (err) {
+    console.error("[battle] reading time failed", err);
     return 0;
   }
 }
@@ -470,11 +471,13 @@ export function submitAnswer(code: string, playerId: string, index: number, answ
   if (!answerFor(q.data.type).safeParse(answer).success) return { ok: false, error: "BAD_MESSAGE" };
   const correct = checkAnswer(q.data, answer);
   const elapsed = Date.now() - r.startedAt;
-  const totalMs = questionMs(r);
-  if (elapsed > totalMs + 500) return { ok: false, error: "TOO_LATE" };
+  if (elapsed > questionMs(r) + 500) return { ok: false, error: "TOO_LATE" };
   r.lastActivity = Date.now();
   p.streak = correct ? p.streak + 1 : 0;
-  const scoring = { correct, msLeft: totalMs - elapsed, totalMs, streak: p.streak, isLast: r.index + 1 >= r.questions.length };
+  // The speed bonus runs over the answer time only, from the end of the reading aloud: an answer
+  // during the reading gets all of it. Without a reading (the site) this is the time from the start.
+  const answerMs = r.settings.questionSeconds * 1000;
+  const scoring = { correct, msLeft: answerMs - Math.max(0, elapsed - r.extraMs), totalMs: answerMs, streak: p.streak, isLast: r.index + 1 >= r.questions.length };
   const points = scoreAnswer({ ...scoring, settings: r.settings });
   p.score += points;
   p.baseScore += scoreAnswer({ ...scoring, settings: DEFAULT_BATTLE_SETTINGS });

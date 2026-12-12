@@ -236,6 +236,36 @@ test("a quiz question with more than six options shows six buttons, each with it
   expect(answers.every((b) => !!b.emoji?.name)).toBe(true);
 });
 
+test("a right answer beyond the sixth option is shown in the last place and counts as right", async () => {
+  const { emo } = await import("../server/discord/emoji");
+  const { quizMistakes } = await import("../server/discord/review");
+  const nato = ["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"];
+  db.insert(schema.lesson).values({ id: "dq-l5", readerId: "dq-reader", code: "9.9F", title: "Hotel", week: 1, position: 4, startPage: 1, endPage: 2, status: "ready" }).run();
+  db.insert(schema.question)
+    .values({ id: "dq-hotel", lessonId: "dq-l5", type: "mc", prompt: "Welk woord?", difficulty: 0, data: { type: "mc", options: nato, answer: 7, explanation: "" } })
+    .run();
+  const ctx = ctxFor("5201");
+  const f = fake();
+  await startQuiz(f.i, ctx as never, "dq-l5");
+  const answers = buttons(f.last()).filter((b) => b.custom_id?.startsWith("wr:quiz:a:"));
+  expect(answers.map((b) => b.label)).toEqual(["Alfa", "Bravo", "Charlie", "Delta", "Echo", "Hotel"]);
+  expect(answers.at(-1)!.emoji.name).toBe(emo.shapeBtn("star").name);
+  const picked = await press(ctx, answers.at(-1)!.custom_id);
+  const alt = gallery(picked.last()).items[0].description as string;
+  expect(alt).toContain("Goed!");
+  expect(alt).toContain("Goed antwoord: Hotel");
+  expect(alt).toContain("Jouw keuze: Hotel");
+  // A wrong pick: the review shows the right answer with the shape it had on screen.
+  const other = fake();
+  await startQuiz(other.i, ctxFor("5202") as never, "dq-l5");
+  const sid = buttons(other.last())[0]!.custom_id.split(":")[3]!;
+  const wrong = await press(ctxFor("5202"), `wr:quiz:a:${sid}:0:0`);
+  expect(gallery(wrong.last()).items[0].description).toContain("Helaas");
+  const q = db.select().from(schema.question).where(eq(schema.question.id, "dq-hotel")).get()!;
+  const [mistake] = quizMistakes({ questions: [q], results: [false], answers: ["A. Alfa"] } as never);
+  expect(mistake).toMatchObject({ given: "Alfa", givenShape: "triangle", right: "Hotel", rightShape: "star" });
+});
+
 describe("review", () => {
   const mcq = { prompt: "Welk vak?", type: "mc", options: ["Psychologie", "Sociologie", "Astronomie", "Economie"], answer: 2, explanation: "Sterren." };
   battleReviews.reveal("TQB1", "1.1A Bedrijfskunde", mcq, { u1: { answer: 2, correct: true }, u2: { answer: 0, correct: false } }, ["u1", "u2"]);

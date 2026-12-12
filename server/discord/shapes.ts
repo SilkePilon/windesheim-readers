@@ -6,8 +6,25 @@ export type ShapeName = "triangle" | "diamond" | "circle" | "square" | "hexagon"
 
 export const SHAPE_ORDER: readonly ShapeName[] = ["triangle", "diamond", "circle", "square", "hexagon", "star"];
 
-/** The options a question shows: one per shape, so a question with more than six shows its first six. */
-export const capOptions = <T>(options: readonly T[]): T[] => options.slice(0, SHAPE_ORDER.length);
+/**
+ * The options a question shows: one per shape. A question with more than six shows its first six,
+ * or, when its right answer (`right`, an index into `options`) is further down, its first five and
+ * the right one, so the right answer can always be picked. `index[i]` is the index in `options` of
+ * the option shown in place `i`.
+ */
+export function capOptions<T>(options: readonly T[], right?: number): { options: T[]; index: number[] } {
+  const max = SHAPE_ORDER.length;
+  const all = options.map((_, i) => i);
+  const index =
+    options.length <= max ? all : right !== undefined && Number.isInteger(right) && right >= max && right < options.length ? [...all.slice(0, max - 1), right] : all.slice(0, max);
+  return { options: index.map((i) => options[i]!), index };
+}
+
+/** The shape of option `i` (an index into `options`) of a multiple-choice question: that of the place it shows in, or null when it isn't shown. */
+export function shapeOf(options: readonly unknown[], right: number, i: number): ShapeName | null {
+  const place = capOptions(options, right).index.indexOf(i);
+  return place < 0 ? null : (SHAPE_ORDER[place] ?? null);
+}
 
 /**
  * Shapes for a question's options, in display order. True/false shows [Waar, Niet waar]:

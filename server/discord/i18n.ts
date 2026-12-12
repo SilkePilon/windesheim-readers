@@ -32,6 +32,8 @@ const nl = {
     false: "Niet waar",
     botOffline: "De bot is nog niet klaar. Probeer het zo nog eens.",
   },
+  // Filled in by the redesign.
+  scenes: {},
   link: {
     title: "Koppel je account",
     body: (code: string, minutes: number) =>
@@ -48,6 +50,8 @@ const nl = {
     cards: "Flashcards",
     profile: "Naar je profiel",
   },
+  // Filled in by the redesign.
+  roles: {},
   quiz: {
     title: (code: string, title: string) => `Quiz · ${code} ${title}`,
     progress: (i: number, n: number) => `Vraag ${i} van ${n}`,
@@ -89,6 +93,8 @@ const nl = {
     due: "te herhalen",
     more: "Nog een ronde",
   },
+  // Filled in by the redesign.
+  review: {},
   battle: {
     title: "Quiz Battle",
     lobby: "Druk op **Meedoen** om mee te spelen. De host start de battle.",
@@ -220,6 +226,8 @@ const nl = {
   play: {
     failed: "Ik kon het spel niet openen. Een beheerder moet Activities aanzetten in de Discord Developer Portal.",
   },
+  // Filled in by the redesign.
+  form: {},
 };
 
 export type Copy = typeof nl;
@@ -246,6 +254,8 @@ const en: Copy = {
     false: "False",
     botOffline: "The bot isn't ready yet. Try again in a moment.",
   },
+  // Filled in by the redesign.
+  scenes: {},
   link: {
     title: "Link your account",
     body: (code, minutes) => `Your code is:\n# \`${code}\`\nClick the button, sign in on the site and confirm. The code works for ${minutes} minutes, once.`,
@@ -261,6 +271,8 @@ const en: Copy = {
     cards: "Flashcards",
     profile: "Your profile",
   },
+  // Filled in by the redesign.
+  roles: {},
   quiz: {
     title: (code, title) => `Quiz · ${code} ${title}`,
     progress: (i, n) => `Question ${i} of ${n}`,
@@ -302,6 +314,8 @@ const en: Copy = {
     due: "due",
     more: "Another round",
   },
+  // Filled in by the redesign.
+  review: {},
   battle: {
     title: "Quiz Battle",
     lobby: "Press **Join** to play. The host starts the battle.",
@@ -433,6 +447,8 @@ const en: Copy = {
   play: {
     failed: "I couldn't open the game. An admin needs to turn on Activities in the Discord Developer Portal.",
   },
+  // Filled in by the redesign.
+  form: {},
 };
 
 export const COPY: Record<Loc, Copy> = { nl, en };

@@ -310,3 +310,21 @@ describe("reading questions aloud", async () => {
     expect(long).toBeGreaterThan(6_000);
   });
 });
+
+describe("redesign contracts", async () => {
+  const { shapesFor, SHAPE_ORDER } = await import("../server/discord/shapes");
+
+  test("shapes: multiple choice follows the site's order, true/false is Waar=diamond", () => {
+    expect(shapesFor("mc", 4)).toEqual(["triangle", "diamond", "circle", "square"]);
+    expect(shapesFor("mc", 6)).toEqual(["triangle", "diamond", "circle", "square", "hexagon", "star"]);
+    expect(shapesFor("tf", 2)).toEqual(["diamond", "triangle"]);
+    expect(SHAPE_ORDER).toHaveLength(6);
+  });
+
+  test("config: sync state round-trips and survives a config update", () => {
+    config.setSync("emoji", { a: "1" });
+    config.updateDiscordConfig({ enabled: false });
+    expect(config.getSync<{ a: string }>("emoji")).toEqual({ a: "1" });
+    expect(config.getSync("nothing-here")).toBeUndefined();
+  });
+});

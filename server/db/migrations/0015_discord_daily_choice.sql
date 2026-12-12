@@ -1,0 +1,1 @@
+ALTER TABLE `discord_daily_answer` ADD `choice` integer;

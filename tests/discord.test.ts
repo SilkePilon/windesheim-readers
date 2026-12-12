@@ -214,7 +214,13 @@ describe("command definitions", () => {
 
   test("the expected commands exist", () => {
     const names = defs.map((d) => d.name).sort();
-    for (const n of ["battle", "flashcards", "help", "kennismeting", "leaderboard", "link", "listen", "play", "profile", "quiz", "unlink"]) expect(names).toContain(n);
+    for (const n of ["battle", "flashcards", "help", "kennismeting", "leaderboard", "link", "listen", "play", "profile", "quiz", "unlink", "daily"]) expect(names).toContain(n);
+  });
+
+  test("/daily has no options (the setup is a form) and needs Manage Server", () => {
+    const daily = defs.find((d) => d.name === "daily")!;
+    expect(daily.options ?? []).toHaveLength(0);
+    expect(BigInt(String(daily.default_member_permissions))).toBe(1n << 5n);
   });
 });
 

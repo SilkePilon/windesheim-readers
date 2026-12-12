@@ -42,7 +42,7 @@ export interface Look {
   glass: string;
   /** Confetti shapes (two strengths). */
   confetti: [string, string];
-  /** A wrong answer at the reveal: flattened (no lip) and translucent. */
+  /** A wrong answer at the reveal: flattened (no lip) and translucent; its words stay at least 70% opaque. */
   dim: { bg: string; fg: string };
   /** The first chip (or the title chip). */
   accent: TileStyle;
@@ -58,7 +58,7 @@ const stage: Look = {
   sub: "rgba(255,255,255,0.78)",
   glass: "rgba(255,255,255,0.14)",
   confetti: ["rgba(255,255,255,0.07)", "rgba(255,255,255,0.045)"],
-  dim: { bg: "rgba(255,255,255,0.08)", fg: "rgba(255,255,255,0.6)" },
+  dim: { bg: "rgba(255,255,255,0.08)", fg: "rgba(255,255,255,0.7)" },
   accent: { bg: P.primary, shade: P.primaryShade, fg: P.white },
   ring: "#2A2160",
 };
@@ -69,7 +69,7 @@ const sun: Look = {
   sub: "rgba(36,26,74,0.72)",
   glass: "rgba(255,255,255,0.72)",
   confetti: ["rgba(255,200,61,0.30)", "rgba(255,138,31,0.14)"],
-  dim: { bg: "rgba(255,255,255,0.5)", fg: "rgba(36,26,74,0.55)" },
+  dim: { bg: "rgba(255,255,255,0.5)", fg: "rgba(36,26,74,0.7)" },
   accent: { bg: P.orange, shade: P.orangeShade, fg: P.white },
   ring: "#FFF0C4",
   sun: true,
@@ -150,6 +150,21 @@ export function lineCount(s: string, family: Family, size: number, width: number
     used = w;
   }
   return lines;
+}
+
+/**
+ * The longest cut at which `wants`, each cut to it, fit in `room` together: the ones within an
+ * even share stay whole and the longer ones share what is left. Infinity when all fit as they are.
+ */
+export function fairCap(wants: number[], room: number): number {
+  const sorted = [...wants].sort((a, b) => a - b);
+  let rest = room;
+  for (let i = 0; i < sorted.length; i++) {
+    const share = rest / (sorted.length - i);
+    if (sorted[i]! > share) return Math.floor(share);
+    rest -= sorted[i]!;
+  }
+  return Infinity;
 }
 
 /**

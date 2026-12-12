@@ -33,7 +33,7 @@ import { svgUri } from "../../og/cards";
 import { drawable } from "../../og/render";
 import type { ShapeName } from "../shapes";
 import type { Person } from "./types";
-import { FONT_BODY, FONT_HEAD, GOLD_INK, LABEL, P, SHAPE_STYLE, TEXT, W, textWidth, type Look, type TileStyle } from "./theme";
+import { FONT_BODY, FONT_HEAD, GOLD_INK, LABEL, P, SHAPE_STYLE, TEXT, W, fairCap, textWidth, type Look, type TileStyle } from "./theme";
 
 // ---------------------------------------------------------------- backdrop
 
@@ -348,21 +348,10 @@ export function Pill({ text, tone, icon, size = LABEL, maxWidth }: { text: strin
  * short pills stay whole. Returns one width per pill that stays.
  */
 export function fitRow(wants: number[], budget: number, gap: number, min = 170): number[] {
-  const sum = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + gap * Math.max(0, ws.length - 1);
+  const gaps = (n: number) => gap * Math.max(0, n - 1);
   const w = [...wants];
-  while (w.length && sum(w.map((x) => Math.min(x, min))) > budget) w.pop();
-  if (sum(w) <= budget) return w;
-  const sorted = [...w].sort((a, b) => a - b);
-  let rest = budget - gap * (w.length - 1);
-  let cap = min;
-  for (let i = 0; i < sorted.length; i++) {
-    const share = rest / (sorted.length - i);
-    if (sorted[i]! > share) {
-      cap = Math.floor(share);
-      break;
-    }
-    rest -= sorted[i]!;
-  }
+  while (w.length && w.reduce((a, x) => a + Math.min(x, min), 0) + gaps(w.length) > budget) w.pop();
+  const cap = fairCap(w, budget - gaps(w.length));
   return w.map((x) => Math.min(x, cap));
 }
 

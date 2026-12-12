@@ -8,7 +8,7 @@ import { drawable } from "../../og/render";
 import { copy, type Loc } from "../i18n";
 import { SHAPE_ORDER, type ShapeName } from "../shapes";
 import { AnswerTile, AvatarStack, Icon, Line, Mark, Pill, Pills, Slab, Stage, TILE, TONES, Text, pillWidth, type IconName, type PillSpec, type TileState } from "./parts";
-import { renderScene, sentences } from "./render";
+import { altWithList, renderScene, sentences } from "./render";
 import { FONT_HEAD, LABEL, P, TEXT, W, fitText, lineCount, lookFor, type Look, type TileStyle } from "./theme";
 import type { Person, Scene, SceneTheme } from "./types";
 
@@ -200,14 +200,13 @@ export function questionScene(d: QuestionData, loc: Loc): Promise<Scene> {
     body = <OrderItems look={look} layout={o} hint={c.orderHint} />;
   }
   const height = Math.max(d.kind === "fill" ? MIN_H_FILL : MIN_H, PAD_TOP + HEADER_H + 26 + prompt.height + 34 + bodyH + PAD_BOTTOM);
-  const alt = sentences(
-    d.title,
-    d.chips.join(", "),
-    d.prompt,
-    d.kind === "choice" && !!d.options?.length && `${c.answers}: ${d.options.map((o, i) => `${c.shapes[shapeAt(d.shapes, i)]}: ${o}`).join("; ")}`,
-    d.kind === "fill" && c.fillHint,
-    d.kind === "order" && !!d.items?.length && `${c.orderHint}: ${d.items.join("; ")}`,
-  );
+  const head = [d.title, d.chips.join(", "), d.prompt];
+  const alt =
+    d.kind === "choice" && d.options?.length
+      ? altWithList(head, c.answers, d.options.map((o, i) => `${c.shapes[shapeAt(d.shapes, i)]}: ${o}`))
+      : d.kind === "order" && d.items?.length
+        ? altWithList(head, c.orderHint, d.items)
+        : sentences(...head, d.kind === "fill" && c.fillHint);
   return renderScene(
     <Stage look={look} height={height} pad={`${PAD_TOP}px ${PAD_X}px ${PAD_BOTTOM}px`}>
       <Header look={look} theme={d.theme} title={d.title} chips={d.chips} />
@@ -232,7 +231,7 @@ export interface RevealData {
   correct: number[];
   /** Who picked each option (battle): up to 6 avatars per tile, then "+N". */
   picks?: Person[][];
-  /** How many picked each option; defaults to the number of `picks`. */
+  /** How many picked each option; defaults to the number of `picks`. Drawn as whole numbers ≥ 0 (NaN counts as 0). */
   counts?: number[];
   /** Share per option, 0–100 (daily question: no avatars). */
   percents?: number[];
@@ -242,7 +241,9 @@ export interface RevealData {
   summary: string;
 }
 
-const pct = (p: number | undefined) => (Number.isFinite(p) ? Math.max(0, Math.min(100, Math.round(p!))) : 0);
+/** A count or share as drawn: a whole number, 0 or more (NaN, Infinity and negatives count as 0). */
+const whole = (n: number | undefined) => (Number.isFinite(n) ? Math.max(0, Math.round(n!)) : 0);
+const pct = (p: number | undefined) => Math.min(100, whole(p));
 
 /** The answer: wrong tiles flattened, the right one ringed and checked, with who picked what. */
 export function revealScene(d: RevealData, loc: Loc): Promise<Scene> {
@@ -252,7 +253,10 @@ export function revealScene(d: RevealData, loc: Loc): Promise<Scene> {
   const right = new Set(d.correct);
   const prompt = fitPrompt(drawable(d.prompt), PROMPT_LINES, 52);
   const g = gridFor(options);
-  const count = (i: number) => d.counts?.[i] ?? d.picks?.[i]?.length;
+  const count = (i: number) => {
+    const n = d.counts?.[i] ?? d.picks?.[i]?.length;
+    return n === undefined ? undefined : whole(n);
+  };
   // The summary pill is mint, or pink when the player's own pick (solo quiz) was wrong or missing.
   const missed = d.mine !== undefined && (d.mine === null || !right.has(d.mine));
   const summaryW = Math.min(440, Math.ceil(pillWidth(d.summary, LABEL, true)));
@@ -277,20 +281,25 @@ export function revealScene(d: RevealData, loc: Loc): Promise<Scene> {
     );
     return <AnswerTile key={i} shape={shapeAt(d.shapes, i)} label={label} width={COL_W} height={g.tileH} font={g.font} lines={g.lines} look={look} state={state} shapeSize={g.shapeSize} top={top} />;
   });
+  // Per option: the shape and the tally first, so a cut only shortens the answer and the names.
   const per = d.options.map((o, i) => {
-    const who = d.picks?.[i]?.map((p) => p.name).join(", ");
     const n = count(i);
-    const tally = d.percents ? `${pct(d.percents[i])}%` : n !== undefined ? `${c.votes(n)}${who ? ` (${who})` : ""}` : "";
-    return `${c.shapes[shapeAt(d.shapes, i)]}: ${o}${tally ? `, ${tally}` : ""}`;
+    const tally = d.percents ? `${pct(d.percents[i])}%` : n !== undefined ? c.votes(n) : "";
+    const who = d.percents ? "" : (d.picks?.[i] ?? []).map((p) => p.name).join(", ");
+    return `${c.shapes[shapeAt(d.shapes, i)]}${tally ? `, ${tally}` : ""}: ${o}${who ? ` (${who})` : ""}`;
   });
-  const alt = sentences(
-    d.title,
-    d.chips.join(", "),
-    d.prompt,
-    c.rightAnswer(d.correct.map((i) => d.options[i]).filter(Boolean).join(" / ")),
-    per.join("; "),
-    d.summary,
-    d.mine != null && d.options[d.mine] !== undefined && c.yourPick(d.options[d.mine]!),
+  // The right answer, the score and the player's pick come before the list, which is cut first.
+  const alt = altWithList(
+    [
+      d.title,
+      d.chips.join(", "),
+      d.prompt,
+      c.rightAnswer(d.correct.map((i) => d.options[i]).filter(Boolean).join(" / ")),
+      d.summary,
+      d.mine != null && d.options[d.mine] !== undefined && c.yourPick(d.options[d.mine]!),
+    ],
+    c.answers,
+    per,
   );
   return renderScene(
     <Stage look={look} height={height} pad={`${PAD_TOP}px ${PAD_X}px ${PAD_BOTTOM}px`}>

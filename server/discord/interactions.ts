@@ -11,6 +11,7 @@ import { logEvent, recordError } from "./events";
 import { COLOR, card, clip, parseCid, text, v2 } from "./ui";
 import { onQuizButton, onQuizModal, startQuiz } from "./handlers/quiz";
 import { onCardsButton, startCards } from "./handlers/flashcards";
+import { onMistakeCards, onReviewButton } from "./handlers/review";
 import { onBattleButton, onBattleCommand, onBattleModal } from "./handlers/battle";
 import { listenFromButton, listenOptions, onListenButton, onListenCommand } from "./handlers/listen";
 import { onDailyButton, onDailyCommand } from "./handlers/daily";
@@ -83,6 +84,10 @@ async function buttonPress(i: ButtonInteraction, ctx: Ctx) {
       return onQuizButton(i, ctx, args);
     case "cards":
       return onCardsButton(i, ctx, args);
+    case "review":
+      return onReviewButton(i, ctx, args);
+    case "mcards":
+      return onMistakeCards(i, ctx, args);
     case "battle":
       return onBattleButton(i, ctx, args);
     case "listen":

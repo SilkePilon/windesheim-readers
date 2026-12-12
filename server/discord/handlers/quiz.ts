@@ -193,7 +193,7 @@ async function finish(sid: string, s: QuizSession, ctx: Ctx): Promise<SceneMessa
   }
   logEvent("quiz", { guildId: ctx.guildId, userId: ctx.me.discordId, detail: { lessonId: s.lesson.id, correct, max, linked: !!ctx.me.userId } });
   const lesson = `${s.lesson.code} ${s.lesson.title}`;
-  const mistakes = quizMistakes(s);
+  const mistakes = quizMistakes(s, { true: c.common.true, false: c.common.false });
   const rows = [
     button(cid("quiz", "start", s.lesson.id), c.quiz.again, ButtonStyle.Primary),
     linkButton(siteUrl(`/lesson/${s.lesson.id}`), c.common.openSite),

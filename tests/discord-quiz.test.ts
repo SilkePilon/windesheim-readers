@@ -160,6 +160,26 @@ describe("solo quiz", () => {
   });
 });
 
+describe("true/false mistakes", () => {
+  test("an English player's true/false mistake reads True/False, a Dutch one Waar/Niet waar", async () => {
+    db.insert(schema.lesson).values({ id: "tq-l3", readerId: "tq-reader", code: "9.9T", title: "Waar of niet", week: 1, position: 2, startPage: 1, endPage: 2, status: "ready" }).run();
+    db.insert(schema.question).values({ id: "tq-tf", lessonId: "tq-l3", type: "tf", prompt: "De aarde is rond", difficulty: 0, data: { type: "tf", answer: true, explanation: "" } as never }).run();
+    const run = async (discordId: string, loc: "nl" | "en") => {
+      const ctx = { ...ctxFor(discordId), loc, c: copy(loc) };
+      const f = fake();
+      await startQuiz(f.i, ctx as never, "tq-l3");
+      const sid = buttons(f.last())[0]!.custom_id.split(":")[3] as string;
+      const res = await playQuestion(ctx, sid, 0, 0); // pick 0 is "false": wrong
+      const rb = buttons(res.last()).find((b) => b.custom_id?.startsWith("wr:review:q:"))!;
+      return reviews.get(rb.custom_id.split(":")[3])!.items[0]!;
+    };
+    const en = await run("5201", "en");
+    expect([en.given, en.right]).toEqual(["False", "True"]);
+    const nl = await run("5202", "nl");
+    expect([nl.given, nl.right]).toEqual([copy("nl").common.false, copy("nl").common.true]);
+  });
+});
+
 describe("fill and order", () => {
   test("fill and order feedback uses Jouw antwoord / Goed antwoord panels and keeps question_result", async () => {
     db.insert(schema.lesson).values({ id: "tq-l2", readerId: "tq-reader", code: "9.9R", title: "Vul", week: 1, position: 1, startPage: 1, endPage: 2, status: "ready" }).run();

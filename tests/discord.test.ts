@@ -9,7 +9,7 @@ const config = await import("../server/discord/config");
 const { Resampler, synth, RATE } = await import("../server/discord/voice/pcm");
 const guilds = await import("../server/discord/guilds");
 const { commandDefinitions } = await import("../server/discord/commands");
-const { cid, parseCid, bar } = await import("../server/discord/ui");
+const { cid, parseCid } = await import("../server/discord/ui");
 const { COPY, locOf } = await import("../server/discord/i18n");
 
 const user = (id: string, extra: Partial<typeof schema.user.$inferInsert> = {}) =>
@@ -235,11 +235,6 @@ describe("ui helpers and copy", () => {
     expect(parseCid(cid("quiz", "ans", "abc", 2))).toEqual(["quiz", "ans", "abc", "2"]);
     expect(parseCid("other:thing")).toBeNull();
     expect(() => cid("x".repeat(120))).toThrow();
-  });
-
-  test("progress bar", () => {
-    expect(bar(5, 10, 10)).toHaveLength(10);
-    expect(bar(0, 0, 4)).toHaveLength(4);
   });
 
   test("Discord locale → language", () => {

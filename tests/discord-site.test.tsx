@@ -9,7 +9,7 @@ import en from "../src/locales/en";
 import AdminDiscordPage from "../src/pages/admin/discord";
 import { DiscordCard } from "../src/components/discord-card";
 import { discordKeys, fillDays, formatLinkCode, isLinkCode, normalizeLinkCode, type AdminDiscordView, type MeDiscord } from "../src/lib/discord";
-import { returnPath } from "../src/lib/return-path";
+import { loginReturnPath, returnPath } from "../src/lib/return-path";
 
 // The link page reads the logged-in user (lib/queries → lib/i18n), which wants a browser language
 // and <html lang>: just enough of both for bun test (no DOM).
@@ -221,9 +221,34 @@ describe("discord connected page", () => {
     expect(await page("?status=expired")).toContain("Deze koppeling is verlopen");
     // Anything else is an error, never a blank page.
     expect(await page("?status=<b>")).toContain("Koppelen lukte niet");
-    for (const s of ["ok&intent=roles", "ok&intent=link", "taken", "cancelled", "expired", "error"]) {
+    for (const s of ["ok&intent=roles", "ok&intent=link&name=Anna", "taken", "cancelled", "expired", "error", "unavailable"]) {
       expect(await page(`?status=${s}`, "en")).not.toMatch(/discordConnected\./);
     }
+  });
+  test("the success page names the linked Discord account, as text", async () => {
+    expect(await page("?status=ok&intent=link&name=Anna+D")).toContain("Gekoppeld met Anna D");
+    expect(await page("?status=ok&intent=roles&name=Anna", "en")).toContain("Linked to Anna");
+    const html = await page(`?status=ok&intent=roles&name=${encodeURIComponent("<b>x</b>")}`);
+    expect(html).toContain("Gekoppeld met &lt;b&gt;x&lt;/b&gt;");
+    expect(html).not.toContain("<b>x</b>");
+    const long = await page(`?status=ok&intent=roles&name=${"a".repeat(200)}`);
+    expect(long).toContain("a".repeat(40));
+    expect(long).not.toContain("a".repeat(41));
+    expect(await page("?status=ok&intent=link")).not.toContain("Gekoppeld met");
+  });
+  test('"Opnieuw proberen" retries the same flow (link or roles)', async () => {
+    const link = await page("?status=error&intent=link");
+    expect(link).toContain('href="/api/discord/oauth/start?intent=link"');
+    expect(link).not.toContain('href="/discord/roles"');
+    expect(await page("?status=cancelled&intent=link")).toContain('href="/api/discord/oauth/start?intent=link"');
+    expect(await page("?status=expired&intent=roles")).toContain('href="/discord/roles"');
+  });
+  test("unavailable: one-click linking isn't set up yet, nothing to retry", async () => {
+    const html = await page("?status=unavailable&intent=link");
+    expect(html).toContain("Koppelen met Discord staat nog uit");
+    expect(html).not.toContain("/api/discord/oauth/start");
+    expect(html).not.toContain('href="/discord/roles"');
+    expect(html).toContain('href="/profile"');
   });
 });
 
@@ -272,6 +297,20 @@ describe("discord helpers", () => {
     expect(returnPath({ from: "//evil.example" })).toBe("/");
     expect(returnPath({ from: "https://evil.example" })).toBe("/");
     expect(returnPath({ from: "/login" })).toBe("/");
+    // Browsers read a backslash as a slash, and drop tabs and newlines from URLs.
+    expect(returnPath({ from: "/\\evil.example" })).toBe("/");
+    expect(returnPath({ from: "/\t/evil.example" })).toBe("/");
     expect(returnPath(null)).toBe("/");
+  });
+  test("login also returns to ?from= (a redirect from the server), with the same checks", () => {
+    const q = (s: string) => new URLSearchParams(s);
+    expect(loginReturnPath(null, q("from=%2Fprofile"))).toBe("/profile");
+    expect(loginReturnPath(undefined, q("from=%2Fdiscord%2Froles"))).toBe("/discord/roles");
+    // RequireAuth's router state comes first.
+    expect(loginReturnPath({ from: "/discord/link?code=ABCD-EFGH" }, q("from=%2Fprofile"))).toBe("/discord/link?code=ABCD-EFGH");
+    for (const bad of ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "https://evil.example", "javascript:alert(1)", "/login", ""]) {
+      expect(loginReturnPath(null, q(`from=${encodeURIComponent(bad)}`))).toBe("/");
+    }
+    expect(loginReturnPath(null, q(""))).toBe("/");
   });
 });

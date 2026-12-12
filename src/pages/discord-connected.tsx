@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { Check, CircleAlert, TimerOff, Undo2, type LucideIcon } from "lucide-react";
+import { Check, CircleAlert, Hourglass, TimerOff, Undo2, type LucideIcon } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
 import { Page, PageSpinner } from "@/components/page";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/lib/queries";
-import { connectStatus, type ConnectStatus } from "@/lib/discord";
+import { connectedName, connectStatus, oauthStartUrl, type ConnectStatus } from "@/lib/discord";
 import { cn } from "@/lib/utils";
 
 const TILE: Record<ConnectStatus, { icon: LucideIcon; className: string }> = {
@@ -16,12 +16,14 @@ const TILE: Record<ConnectStatus, { icon: LucideIcon; className: string }> = {
   error: { icon: CircleAlert, className: "bg-danger text-danger-foreground shadow-[0_4px_0_var(--danger-shade)]" },
   expired: { icon: TimerOff, className: "bg-warning text-warning-foreground shadow-[0_4px_0_var(--warning-shade)]" },
   cancelled: { icon: Undo2, className: "bg-info text-info-foreground shadow-[0_4px_0_var(--info-shade)]" },
+  unavailable: { icon: Hourglass, className: "bg-info text-info-foreground shadow-[0_4px_0_var(--info-shade)]" },
 };
 
 /**
- * /discord/connected?status=ok|taken|cancelled|expired|error(&intent=roles|link): where the
- * OAuth callback lands after Discord's consent screen. Public, so a visitor who logged out in
- * between still reads what happened: in the app shell when logged in, standalone otherwise.
+ * /discord/connected?status=ok|taken|cancelled|expired|error|unavailable(&intent=roles|link)
+ * (&name=…): where the OAuth callback lands after Discord's consent screen. Public, so a visitor
+ * who logged out in between still reads what happened: in the app shell when logged in,
+ * standalone otherwise.
  */
 export default function DiscordConnectedPage() {
   const { data: me, isLoading } = useMe();
@@ -43,6 +45,7 @@ function Connected() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
   const status = connectStatus(params.get("status"));
+  const link = params.get("intent") === "link";
   const k = (key: string) => t(`discordConnected.${key}`);
   const toProfile = (variant: "chunky" | "chunky-surface") => (
     <Button asChild variant={variant} size="lg">
@@ -51,24 +54,28 @@ function Connected() {
   );
 
   if (status === "ok") {
-    const link = params.get("intent") === "link";
+    // From the URL: shown as text only.
+    const name = connectedName(params.get("name"));
     return (
       <Result status={status} title={k(link ? "okLinkTitle" : "okTitle")} text={k(link ? "okLink" : "ok")}>
+        {name && <p className="mt-1 text-sm font-bold break-words">{t("discordConnected.account", { name })}</p>}
         <p className="mt-3 rounded-xl bg-muted/60 px-3 py-2 text-sm font-bold text-balance">{k("back")}</p>
         <div className="mt-5">{toProfile("chunky")}</div>
       </Result>
     );
   }
+  const retry = status !== "taken" && status !== "unavailable";
   return (
     <Result status={status} title={k(`${status}Title`)} text={k(status)}>
       <div className="mt-5 flex flex-wrap justify-center gap-3">
-        {/* Taken: trying again changes nothing, the other profile has to unlink first. */}
-        {status !== "taken" && (
+        {/* The same flow again: linking straight to Discord, roles through their own page. No retry
+            when taken (the other profile has to unlink first) or unavailable (the admin has to act). */}
+        {retry ? (
           <Button asChild variant="chunky" size="lg">
-            <Link to="/discord/roles">{k("retry")}</Link>
+            {link ? <a href={oauthStartUrl("link")}>{k("retry")}</a> : <Link to="/discord/roles">{k("retry")}</Link>}
           </Button>
-        )}
-        {toProfile(status === "taken" ? "chunky" : "chunky-surface")}
+        ) : null}
+        {toProfile(retry ? "chunky-surface" : "chunky")}
       </div>
     </Result>
   );

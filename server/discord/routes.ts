@@ -13,6 +13,7 @@ import { RateLimiter } from "../lib/rate-limit";
 import { clientIp } from "../lib/client-ip";
 import { endRoom, siteParticipant, startRoom } from "../live/battle";
 import { COUNT_MAX, COUNT_MIN, DISCORD_DEFAULT_SECONDS, QUESTION_SECONDS, type BattleSettings } from "../../shared/battle";
+import { isAppPath } from "../../shared/app-path";
 import { discordConfigPublic, getDiscordConfig, updateDiscordConfig } from "./config";
 import { botStatus, inviteUrl, restartBot, stopBot } from "./bot";
 import { getClient } from "./client";
@@ -29,6 +30,7 @@ import { activityLessons, exchangeCode, signActivityToken, verifyActivityToken }
 import { copy } from "./i18n";
 import {
   authorizeUrl,
+  claimState,
   completeOAuth,
   newState,
   oauthReady,
@@ -103,8 +105,9 @@ async function adminView() {
   const client = getClient();
   const linked = db.select({ n: count() }).from(schema.discordLink).get()?.n ?? 0;
   const host = publicHost();
-  // The owner may just have added the redirect URL in the Developer Portal.
-  await refreshAppInfo(4000);
+  // The owner may just have added the redirect URL in the Developer Portal. At most once a
+  // minute: the page polls every few seconds.
+  await refreshAppInfo(4000, 60_000);
   return {
     config: cfg,
     status: botStatus(),
@@ -313,32 +316,71 @@ export const meDiscord = new Hono<AppEnv>()
 
 // ---------- Linked Roles and one-click linking (OAuth) ----------
 
-const connectedPage = (status: "ok" | "taken" | "error" | "cancelled" | "expired") => `/discord/connected?status=${status}`;
+type ConnectedStatus = "ok" | "taken" | "error" | "cancelled" | "expired" | "unavailable";
+/** Characters of the Discord account's name that travel in the URL (Discord allows 32). */
+const NAME_MAX = 40;
+const urlName = (s: string) => Array.from(s).slice(0, NAME_MAX).join("");
+
+/** The result page. `intent` once the state checked out, `name` (URL-encoded) of the linked account. */
+function connectedPage(status: ConnectedStatus, o: { intent?: OAuthIntent; name?: string } = {}) {
+  const q = new URLSearchParams({ status });
+  if (o.intent) q.set("intent", o.intent);
+  const name = o.name && urlName(o.name);
+  if (name) q.set("name", name);
+  return `/discord/connected?${q}`;
+}
 const stateCookie = { path: "/api/discord/oauth", httpOnly: true, sameSite: "Lax", secure: env.isProd } as const;
+
+/** The site page that sent the browser to /start (to return to after logging in), else the flow's own page. */
+function startedFrom(referer: string | undefined, intent: OAuthIntent) {
+  try {
+    const u = new URL(referer ?? "");
+    const path = `${u.pathname}${u.search}`;
+    // Not an API URL, nor the result page: trying again from there starts at the flow's own page.
+    if (u.origin === new URL(env.appUrl).origin && isAppPath(path) && !path.startsWith("/api/") && !path.startsWith("/discord/connected")) return path;
+  } catch {
+    // No referer, or not a URL.
+  }
+  return intent === "link" ? "/profile" : "/discord/roles";
+}
 
 /** Where the callback sends the browser: always a page on the site. */
 async function callbackTarget(c: Context, rawState: string | undefined) {
   const q = c.req.query();
-  if (q.error) return connectedPage(q.error === "access_denied" ? "cancelled" : "error");
-  // Started in another browser, more than 10 minutes ago, or not by us: start again.
-  const state = rawState ? verifyState(rawState) : null;
-  if (!state || !sameState(q.state ?? "", state.state)) return connectedPage("expired");
+  const signed = rawState ? verifyState(rawState) : null;
+  // Ours, not expired and the one Discord sent back: from here on every page knows the flow.
+  const state = signed && sameState(q.state ?? "", signed.state) ? signed : null;
+  const page = (status: ConnectedStatus, name?: string) => connectedPage(status, { intent: state?.intent, name });
+  if (q.error) return page(q.error === "access_denied" ? "cancelled" : "error");
+  // Started in another browser, more than 10 minutes ago, not by us, or used before: start again.
+  if (!state || !claimState(state)) return page("expired");
   // Logged out (or in as someone else) in between.
   const user = await userFromHeaders(c.req.raw.headers);
-  if (user?.id !== state.userId) return connectedPage("expired");
-  if (!q.code) return connectedPage("error");
-  const status = await completeOAuth(q.code, user.id);
-  return status === "ok" ? `${connectedPage("ok")}&intent=${state.intent}` : connectedPage(status);
+  if (user?.id !== state.userId) return page("expired");
+  if (!q.code) return page("error");
+  let status: Awaited<ReturnType<typeof completeOAuth>>;
+  try {
+    status = await completeOAuth(q.code, user.id);
+  } catch (err) {
+    recordError("oauth callback", err);
+    return page("error");
+  }
+  return status === "ok" ? page("ok", linkForUser(user.id)?.discordName) : page(status);
 }
 
 export const discordOAuth = new Hono<AppEnv>()
-  /** From the site (profile, /discord/roles) to Discord's consent screen. */
-  .get("/start", requireUser, (c) => {
-    const clientId = getDiscordConfig().clientId;
-    if (!clientId || !oauthReady()) return c.json({ error: "NOT_FOUND" }, 404);
+  /**
+   * From the site (profile, /discord/roles) to Discord's consent screen. A page load, so never
+   * JSON: not set up → a page that says so; logged out → login, then back to where it started.
+   */
+  .get("/start", async (c) => {
     const intent: OAuthIntent = c.req.query("intent") === "link" ? "link" : "roles";
+    const clientId = getDiscordConfig().clientId;
+    if (!clientId || !oauthReady()) return c.redirect(connectedPage("unavailable", { intent }), 302);
+    const user = await userFromHeaders(c.req.raw.headers);
+    if (!user) return c.redirect(`/login?${new URLSearchParams({ from: startedFrom(c.req.header("referer"), intent) })}`, 302);
     const state = newState();
-    const value = signState({ state, userId: c.get("user").id, intent, exp: Date.now() + STATE_TTL_MS });
+    const value = signState({ state, userId: user.id, intent, exp: Date.now() + STATE_TTL_MS });
     setCookie(c, STATE_COOKIE, value, { ...stateCookie, maxAge: STATE_TTL_MS / 1000 });
     return c.redirect(authorizeUrl(clientId, state), 302);
   })

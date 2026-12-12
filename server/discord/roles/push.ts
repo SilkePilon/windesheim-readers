@@ -71,8 +71,10 @@ function payloadFor(userId: string): RolePayload | null {
 
 /**
  * A usable access token, refreshed first when it (nearly) expired. null when the grant is gone:
- * Discord refused the refresh (revoked, app removed by the student) or APP_SECRET changed. The
- * row is deleted then. Discord being down throws: the row stays for a later try.
+ * Discord says so (`invalid_grant`: revoked, or the student removed the app), or the tokens can't
+ * be read any more (APP_SECRET changed). The row is deleted then. Anything else throws and keeps
+ * the row for a later push: Discord down, or `invalid_client` (our client secret is wrong or was
+ * just reset), which is not the student's doing.
  */
 async function accessToken(row: Row, force = false): Promise<string | null> {
   let access: string;
@@ -87,11 +89,11 @@ async function accessToken(row: Row, force = false): Promise<string | null> {
   if (!force && row.expiresAt.getTime() > Date.now() + REFRESH_EARLY_MS) return access;
   const res = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
   if (!res.ok) {
-    if (res.status === 400 || res.status === 401) {
+    if (res.error === "invalid_grant") {
       forget(row.discordUserId);
       return null;
     }
-    throw new Error(`Discord token refresh failed (${res.status || "unreachable"})`);
+    throw new Error(`Discord token refresh failed (${[res.status || "unreachable", res.error].filter(Boolean).join(" ")})`);
   }
   db.update(schema.discordOauth).set(tokenColumns(res.tokens)).where(eq(schema.discordOauth.discordUserId, row.discordUserId)).run();
   return res.tokens.access_token;

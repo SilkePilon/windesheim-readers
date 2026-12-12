@@ -23,8 +23,9 @@ const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => 
 const EMAIL = "ep-student@student.windesheim.nl";
 let cookie = "";
 let userId = "";
-const R = "ep-reader";
-const R_HIDDEN = "ep-hidden";
+// Not "ep-reader": tests/episodes.test.ts seeds that one and keeps it.
+const R = "epa-reader";
+const R_HIDDEN = "epa-hidden";
 const TOTAL = 20_000;
 
 async function login() {

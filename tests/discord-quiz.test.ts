@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { afterAll, describe, expect, test } from "bun:test";
+import { eq, inArray } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 
 runMigrations();
@@ -9,16 +9,21 @@ const { onReviewButton, onMistakeCards } = await import("../server/discord/handl
 const { battleReviews, reviews } = await import("../server/discord/review");
 const { copy } = await import("../server/discord/i18n");
 
-const L = "tq-lesson";
+const L = "dq-lesson";
 const LONG = "Een heel lange vraag over bedrijfskunde en organisatie die steeds maar doorgaat. ".repeat(4).slice(0, 300);
-db.insert(schema.reader).values({ id: "tq-reader", title: "TQ Reader", fileName: "tq.pdf", status: "ready", published: true }).run();
-db.insert(schema.lesson).values({ id: L, readerId: "tq-reader", code: "9.9Q", title: "Quizles", week: 1, position: 0, startPage: 1, endPage: 2, status: "ready" }).run();
+db.insert(schema.reader).values({ id: "dq-reader", title: "DQ Reader", fileName: "dq.pdf", status: "ready", published: true }).run();
+db.insert(schema.lesson).values({ id: L, readerId: "dq-reader", code: "9.9Q", title: "Quizles", week: 1, position: 0, startPage: 1, endPage: 2, status: "ready" }).run();
 for (let i = 0; i < 3; i++)
   db.insert(schema.question)
-    .values({ id: `tq-q${i}`, lessonId: L, type: "mc", prompt: i === 0 ? LONG : `Vraag ${i}`, difficulty: i, data: { type: "mc", options: ["Eerste", "Tweede", i === 0 ? "x".repeat(120) : "Derde", "Vierde"], answer: 1, explanation: i === 0 ? "Uitleg. ".repeat(120) : "Omdat het zo is." } })
+    .values({ id: `dq-q${i}`, lessonId: L, type: "mc", prompt: i === 0 ? LONG : `Vraag ${i}`, difficulty: i, data: { type: "mc", options: ["Eerste", "Tweede", i === 0 ? "x".repeat(120) : "Derde", "Vierde"], answer: 1, explanation: i === 0 ? "Uitleg. ".repeat(120) : "Omdat het zo is." } })
     .run();
-db.insert(schema.flashcard).values({ id: "tq-f1", lessonId: L, front: "Voorkant", back: "Achterkant" }).run();
-db.insert(schema.flashcard).values({ id: "tq-f2", lessonId: L, front: "Voor 2", back: "Achter 2" }).run();
+db.insert(schema.flashcard).values({ id: "dq-f1", lessonId: L, front: "Voorkant", back: "Achterkant" }).run();
+db.insert(schema.flashcard).values({ id: "dq-f2", lessonId: L, front: "Voor 2", back: "Achter 2" }).run();
+// The database is shared with the test files that run later: leave nothing behind.
+afterAll(() => {
+  db.delete(schema.reader).where(eq(schema.reader.id, "dq-reader")).run(); // its lessons, questions and cards go with it
+  db.delete(schema.user).where(inArray(schema.user.id, ["dq-user", "dq-user2"])).run();
+});
 
 /** Every payload the bot sent, for the limits test. */
 const sent: unknown[] = [];
@@ -162,12 +167,12 @@ describe("solo quiz", () => {
 
 describe("true/false mistakes", () => {
   test("an English player's true/false mistake reads True/False, a Dutch one Waar/Niet waar", async () => {
-    db.insert(schema.lesson).values({ id: "tq-l3", readerId: "tq-reader", code: "9.9T", title: "Waar of niet", week: 1, position: 2, startPage: 1, endPage: 2, status: "ready" }).run();
-    db.insert(schema.question).values({ id: "tq-tf", lessonId: "tq-l3", type: "tf", prompt: "De aarde is rond", difficulty: 0, data: { type: "tf", answer: true, explanation: "" } as never }).run();
+    db.insert(schema.lesson).values({ id: "dq-l3", readerId: "dq-reader", code: "9.9T", title: "Waar of niet", week: 1, position: 2, startPage: 1, endPage: 2, status: "ready" }).run();
+    db.insert(schema.question).values({ id: "dq-tf", lessonId: "dq-l3", type: "tf", prompt: "De aarde is rond", difficulty: 0, data: { type: "tf", answer: true, explanation: "" } as never }).run();
     const run = async (discordId: string, loc: "nl" | "en") => {
       const ctx = { ...ctxFor(discordId), loc, c: copy(loc) };
       const f = fake();
-      await startQuiz(f.i, ctx as never, "tq-l3");
+      await startQuiz(f.i, ctx as never, "dq-l3");
       const sid = buttons(f.last())[0]!.custom_id.split(":")[3] as string;
       const res = await playQuestion(ctx, sid, 0, 0); // pick 0 is "false": wrong
       const rb = buttons(res.last()).find((b) => b.custom_id?.startsWith("wr:review:q:"))!;
@@ -182,13 +187,13 @@ describe("true/false mistakes", () => {
 
 describe("fill and order", () => {
   test("fill and order feedback uses Jouw antwoord / Goed antwoord panels and keeps question_result", async () => {
-    db.insert(schema.lesson).values({ id: "tq-l2", readerId: "tq-reader", code: "9.9R", title: "Vul", week: 1, position: 1, startPage: 1, endPage: 2, status: "ready" }).run();
-    db.insert(schema.question).values({ id: "tq-fill", lessonId: "tq-l2", type: "fill", prompt: "Vul in", difficulty: 0, data: { type: "fill", answers: ["kat"], explanation: "" } as never }).run();
-    db.insert(schema.question).values({ id: "tq-ord", lessonId: "tq-l2", type: "order", prompt: "Orden", difficulty: 1, data: { type: "order", items: ["een", "twee", "drie"], explanation: "Tellen." } as never }).run();
-    db.insert(schema.user).values({ id: "tq-user2", name: "TQ2", email: "tq2@student.windesheim.nl" }).onConflictDoNothing().run();
-    const ctx = ctxFor("5100", "tq-user2");
+    db.insert(schema.lesson).values({ id: "dq-l2", readerId: "dq-reader", code: "9.9R", title: "Vul", week: 1, position: 1, startPage: 1, endPage: 2, status: "ready" }).run();
+    db.insert(schema.question).values({ id: "dq-fill", lessonId: "dq-l2", type: "fill", prompt: "Vul in", difficulty: 0, data: { type: "fill", answers: ["kat"], explanation: "" } as never }).run();
+    db.insert(schema.question).values({ id: "dq-ord", lessonId: "dq-l2", type: "order", prompt: "Orden", difficulty: 1, data: { type: "order", items: ["een", "twee", "drie"], explanation: "Tellen." } as never }).run();
+    db.insert(schema.user).values({ id: "dq-user2", name: "DQ2", email: "dq2@student.windesheim.nl" }).onConflictDoNothing().run();
+    const ctx = ctxFor("5100", "dq-user2");
     const f = fake();
-    await startQuiz(f.i, ctx as never, "tq-l2");
+    await startQuiz(f.i, ctx as never, "dq-l2");
     const fillBtn = buttons(f.last())[0]!;
     expect(fillBtn.custom_id.startsWith("wr:quiz:fill:")).toBe(true);
     const sid = fillBtn.custom_id.split(":")[3]!;
@@ -198,7 +203,7 @@ describe("fill and order", () => {
     const body = sub.last();
     expect(gallery(body).items[0].description).toContain("kat");
     expect(gallery(body).items[0].description).toContain("hond");
-    expect(db.select().from(schema.questionResult).where(eq(schema.questionResult.questionId, "tq-fill")).get()?.lastCorrect).toBe(false);
+    expect(db.select().from(schema.questionResult).where(eq(schema.questionResult.questionId, "dq-fill")).get()?.lastCorrect).toBe(false);
     const next = await press(ctx, `wr:quiz:next:${sid}`);
     expect(buttons(next.last())[0]!.custom_id.startsWith("wr:quiz:order:")).toBe(true);
   });
@@ -249,11 +254,11 @@ describe("review", () => {
   });
 
   test("mistake flashcards: Nog niet requeues, Ken ik finishes, no XP is awarded", async () => {
-    db.insert(schema.user).values({ id: "tq-user", name: "TQ", email: "tq@student.windesheim.nl" }).onConflictDoNothing().run();
-    db.insert(schema.userStats).values({ userId: "tq-user", xp: 100 }).onConflictDoNothing().run();
+    db.insert(schema.user).values({ id: "dq-user", name: "DQ", email: "dq@student.windesheim.nl" }).onConflictDoNothing().run();
+    db.insert(schema.userStats).values({ userId: "dq-user", xp: 100 }).onConflictDoNothing().run();
     const items = ["A", "B"].map((p) => ({ prompt: `Prompt ${p}`, given: "x", givenShape: null, right: `Right ${p}`, rightShape: null, explanation: p === "A" ? "Omdat A." : null }));
     const rid = reviews.create({ ownerDiscordId: "7020", title: "T", items, createdAt: Date.now() });
-    const ctx = ctxFor("7020", "tq-user");
+    const ctx = ctxFor("7020", "dq-user");
     const start = fake();
     await onMistakeCards(start.i, ctx as never, ["start", rid]);
     expect(start.calls[0]!.method).toBe("reply");
@@ -283,7 +288,7 @@ describe("review", () => {
     await onMistakeCards(done.i, ctx as never, ["know", did]);
     expect(buttons(done.last())).toHaveLength(0);
     expect(texts(done.last()).join(" ")).toContain("2");
-    expect(db.select().from(schema.userStats).where(eq(schema.userStats.userId, "tq-user")).get()!.xp).toBe(100);
+    expect(db.select().from(schema.userStats).where(eq(schema.userStats.userId, "dq-user")).get()!.xp).toBe(100);
     // Somebody else's deck is not theirs.
     const stolen = fake();
     await onMistakeCards(stolen.i, ctxFor("7021") as never, ["start", rid]);

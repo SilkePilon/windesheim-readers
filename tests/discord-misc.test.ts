@@ -1,11 +1,18 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 
 runMigrations();
 // No network: avatars fall back to the initial circle at once.
 const realFetch = globalThis.fetch;
 globalThis.fetch = (() => Promise.reject(new Error("offline"))) as never;
-afterAll(() => void (globalThis.fetch = realFetch));
+afterAll(() => {
+  globalThis.fetch = realFetch;
+  // The database is shared with the test files that run later: an upcoming kennismeting left here
+  // would be "the active one" for them.
+  db.delete(schema.kennismetingReader).where(eq(schema.kennismetingReader.kmId, "km1")).run();
+  db.delete(schema.kennismeting).where(eq(schema.kennismeting.id, "km1")).run();
+});
 // People can be made to fail, to test the confirmation fallback.
 const realAvatars = await import("../server/discord/avatars");
 let peopleFails = false;

@@ -82,7 +82,9 @@ test("discord battle board: the host can stop it during questions and reveals", 
       playerRefused: true,
       hostStopped: true,
       defaultSeconds: 30,
-      // More options than shapes: six on every question board, each with its shape, at most five buttons a row.
+      // More options than shapes: six on every question board (of both questions), each with its shape,
+      // at most five buttons a row.
+      questionsShown: 2,
       answerButtons: 6,
       answerRowsOk: true,
       answerEmoji: true,

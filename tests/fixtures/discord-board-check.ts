@@ -126,11 +126,10 @@ out.hostNameEscaped = boards.some((b) => b.state === "lobby" && b.text.includes(
 battle.startRoom(code);
 await until(() => boards.some((b) => b.state === "question"));
 out.questionHasStop = boards.find((b) => b.state === "question")!.ids.includes(stopId);
-// Eight options: one button per shape on every question board, at most five to a row, each with its shape.
-const questionBoards = () => boards.filter((b) => b.state === "question" && b.answers.length > 0);
-out.answerButtons = questionBoards().length ? Math.min(...questionBoards().map((b) => b.ids.filter((id) => id.startsWith(`wr:battle:ans:${code}:`)).length)) : 0;
-out.answerRowsOk = questionBoards().every((b) => b.rows.every((n) => n <= 5));
-out.answerEmoji = questionBoards().every((b) => b.answerEmoji);
+// A question board is one that shows the question's "Sluit <t:…:R>" line (a board recorded just as
+// the room moved on can still show the lobby), whatever buttons it has.
+const closesLine = new RegExp(copy("nl").battle.closes("<t:\\d+:R>"));
+const questionBoards = () => boards.filter((b) => b.state === "question" && closesLine.test(b.text));
 // The right answer (the eighth option) is on screen, in the last place with the star; its button sends option 7.
 const firstQuestion = questionBoards()[0]!;
 out.shownAnswers = firstQuestion.answers.map((a) => a.label);
@@ -161,6 +160,12 @@ await answer(host, "111", code, 1, optionOf(secondQuestion, "Hotel"));
 await answer(player, "222", code, 1, optionOf(secondQuestion, "Bravo"));
 await until(() => battle.getRoom(code)?.state() === "reveal");
 out.reviewItems = battleReviews.get(code, player.id)?.items.map((m) => m.given);
+// Eight options: one button per shape on every question board of both questions, at most five to a
+// row, each with its shape.
+out.questionsShown = new Set(questionBoards().flatMap((b) => b.answers.map((a) => a.id.split(":")[4]))).size;
+out.answerButtons = questionBoards().length ? Math.min(...questionBoards().map((b) => b.ids.filter((id) => id.startsWith(`wr:battle:ans:${code}:`)).length)) : 0;
+out.answerRowsOk = questionBoards().every((b) => b.rows.every((n) => n <= 5));
+out.answerEmoji = questionBoards().every((b) => b.answerEmoji);
 
 // A player who isn't the host (and can't manage the server) can't stop it…
 const byPlayer = press(stopId);

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { runMigrations } from "../server/db";
+import { getSync, setSync } from "../server/discord/config";
 
 runMigrations();
 const { emo, setEmojiIds } = await import("../server/discord/emoji");
 const { planEmojiSync, syncEmojis } = await import("../server/discord/emoji/sync");
 const { renderIcons, iconHash } = await import("../server/discord/emoji/icons");
-const { avatarDataUri, clearAvatarCache, discordIdOf } = await import("../server/discord/avatars");
+const { avatarDataUri, clearAvatarCache, avatarCacheSize, discordIdOf } = await import("../server/discord/avatars");
 const ui = await import("../server/discord/ui");
 const { sceneMessage, sceneEdit, editKeep, resetEditKeep, cmd, setCommandIds, note, line, row, button } = ui;
 
@@ -38,6 +39,84 @@ describe("emoji sync", () => {
   test("without a stored manifest existing emojis are replaced, not trusted", () => {
     const plan = planEmojiSync({ wr_a: "h1" }, [{ id: "1", name: "wr_a" }], undefined);
     expect(plan.replace).toEqual([{ id: "1", name: "wr_a" }]);
+  });
+
+  const fakeClient = (o: { remote?: { id: string; name: string }[]; failCreate?: string[]; failDelete?: string[]; delay?: number } = {}) => {
+    const created: string[] = [];
+    const deleted: string[] = [];
+    let fetches = 0;
+    const emojis = {
+      fetch: async () => {
+        fetches++;
+        if (o.delay) await new Promise((r) => setTimeout(r, o.delay));
+        return new Map((o.remote ?? []).map((r) => [r.id, r]));
+      },
+      create: async ({ name }: { name: string }) => {
+        if (o.failCreate?.includes(name)) throw new Error("name clash");
+        created.push(name);
+        return { id: `id_${name}` };
+      },
+      delete: async (id: string) => {
+        if (o.failDelete?.includes(id)) throw new Error("cannot delete");
+        deleted.push(id);
+      },
+    };
+    return { client: { application: { emojis } } as never, created, deleted, fetches: () => fetches };
+  };
+
+  test("syncEmojis uploads everything on a fresh app and stores the manifest", async () => {
+    setEmojiIds({});
+    const f = fakeClient();
+    await syncEmojis(f.client);
+    expect(f.created).toHaveLength(46);
+    expect(emo.txt("correct")).toBe("<:wr_correct:id_wr_correct>");
+    const manifest = getSync<Record<string, string>>("emoji")!;
+    expect(Object.keys(manifest)).toHaveLength(46);
+    // Second start: nothing to do.
+    const g = fakeClient({ remote: Object.keys(manifest).map((name) => ({ id: `id_${name}`, name })) });
+    await syncEmojis(g.client);
+    expect(g.created).toHaveLength(0);
+    expect(g.deleted).toHaveLength(0);
+    setEmojiIds({});
+  });
+
+  test("a failed create is left out of the manifest and retried next start; a failed delete does not stop the rest", async () => {
+    setEmojiIds({});
+    const stale = { wr_wrong: "stale", wr_xp: "stale" };
+    setSync("emoji", stale);
+    const f = fakeClient({
+      remote: [{ id: "r1", name: "wr_wrong" }, { id: "r2", name: "wr_xp" }],
+      failCreate: ["wr_correct"],
+      failDelete: ["r1"],
+    });
+    await syncEmojis(f.client);
+    const manifest = getSync<Record<string, string>>("emoji")!;
+    expect(manifest.wr_correct).toBeUndefined(); // create failed
+    expect(manifest.wr_wrong).toBeUndefined(); // delete failed
+    expect(f.deleted).toEqual(["r2"]);
+    expect(f.created).toContain("wr_xp"); // replaced after its delete
+    expect(f.created).toContain("wb_stop"); // later uploads still happened
+    expect(manifest.wr_xp).toBeDefined();
+    expect(emo.txt("correct")).toBe("✅");
+    expect(emo.txt("xp")).toBe("<:wr_xp:id_wr_xp>");
+    // Next start retries the missing one.
+    const g = fakeClient({ remote: Object.keys(manifest).map((name) => ({ id: `id_${name}`, name })).concat([{ id: "r1", name: "wr_wrong" }]) });
+    await syncEmojis(g.client);
+    expect(g.created).toContain("wr_correct");
+    setEmojiIds({});
+  });
+
+  test("two syncs at once share one run", async () => {
+    setEmojiIds({});
+    const f = fakeClient({ delay: 30 });
+    const a = syncEmojis(f.client);
+    const b = syncEmojis(f.client);
+    expect(b).toBe(a);
+    await Promise.all([a, b]);
+    expect(f.fetches()).toBe(1);
+    await syncEmojis(f.client); // after it finished a new run is allowed
+    expect(f.fetches()).toBe(2);
+    setEmojiIds({});
   });
 
   test("emo falls back to Unicode before sync and after a failed sync", async () => {
@@ -106,6 +185,50 @@ describe("avatars", () => {
     expect(a).toBe(`data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString("base64")}`);
     expect(await avatarDataUri("5151")).toBe(a);
     expect(calls).toBe(1);
+  });
+
+  test("concurrent misses for one id share a single fetch", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response(new Uint8Array([1, 2, 3]));
+    }) as unknown as typeof fetch;
+    const [a, b] = await Promise.all([avatarDataUri("7171"), avatarDataUri("7171")]);
+    expect(a).not.toBeNull();
+    expect(b).toBe(a);
+    expect(calls).toBe(1);
+  });
+
+  test("the cache holds at most 500 entries and entries expire", async () => {
+    globalThis.fetch = (async () => new Response(new Uint8Array([9]))) as unknown as typeof fetch;
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+      for (let i = 0; i < 505; i++) await avatarDataUri(String(100000 + i));
+      expect(avatarCacheSize()).toBe(500);
+      let calls = 0;
+      globalThis.fetch = (async () => (calls++, new Response(new Uint8Array([9])))) as unknown as typeof fetch;
+      await avatarDataUri("100504"); // newest: still cached
+      expect(calls).toBe(0);
+      await avatarDataUri("100000"); // oldest: evicted
+      expect(calls).toBe(1);
+      now += 61 * 60_000; // past the 1 h lifetime
+      await avatarDataUri("100504");
+      expect(calls).toBe(2);
+      // failures live only 5 minutes
+      globalThis.fetch = (async () => (calls++, new Response("x", { status: 404 }))) as unknown as typeof fetch;
+      await avatarDataUri("200000");
+      now += 4 * 60_000;
+      await avatarDataUri("200000");
+      expect(calls).toBe(3);
+      now += 2 * 60_000;
+      await avatarDataUri("200000");
+      expect(calls).toBe(4);
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   test("a failing fetch is cached as null", async () => {
@@ -180,6 +303,37 @@ describe("picture messages", () => {
     expect(calls).toHaveLength(3);
     expect(calls[2].files).toHaveLength(1);
     resetEditKeep();
+  });
+
+  test("an unrelated 400 does not switch the cheap path off", async () => {
+    resetEditKeep();
+    const bad = () => Object.assign(new Error("bad"), { status: 400 });
+    // The re-upload fails too: the problem is not the reference.
+    await expect(editKeep(async () => Promise.reject(bad()), scene, {})).rejects.toThrow("bad");
+    const calls: any[] = [];
+    await editKeep(async (p) => (calls.push(p), reply(true)), scene, {});
+    expect(calls).toHaveLength(1);
+    expect(calls[0].files).toBeUndefined();
+    // Same when the retry fails after an unresolved reply.
+    resetEditKeep();
+    let n = 0;
+    await expect(editKeep(async () => (++n === 1 ? reply(false) : Promise.reject(bad())), scene, {})).rejects.toThrow("bad");
+    const again: any[] = [];
+    await editKeep(async (p) => (again.push(p), reply(true)), scene, {});
+    expect(again[0].files).toBeUndefined();
+  });
+
+  test("sceneMessage and sceneEdit keep the text within 4000 characters, clipping the last blocks first", () => {
+    const blocks = ["a".repeat(1500), "b".repeat(1500), "c".repeat(1500), "d".repeat(300)];
+    for (const p of [sceneMessage({ scene, blocks }), sceneEdit({ scene, blocks })]) {
+      const texts = json(p as never).filter((x) => x.type === 10).map((x) => x.content as string);
+      expect(texts.reduce((n, t) => n + t.length, 0)).toBeLessThanOrEqual(4000);
+      expect(texts[0]).toBe(blocks[0]!);
+      expect(texts[1]).toBe(blocks[1]!);
+      expect(texts.at(-1)!.endsWith("…")).toBe(true);
+    }
+    const short = json(sceneMessage({ scene, blocks: ["x", "y"] }) as never).filter((x) => x.type === 10);
+    expect(short.map((x) => x.content)).toEqual(["x", "y"]);
   });
 
   test("editKeep re-uploads after a 400 and rethrows other errors", async () => {

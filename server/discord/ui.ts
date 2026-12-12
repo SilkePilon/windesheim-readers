@@ -112,8 +112,6 @@ export function v2edit(containers: Parameters<typeof v2>[0], files?: AttachmentB
   return { components: containers, flags: V2 as number, allowedMentions: { parse: [] as never[] }, ...(files ? { files, attachments: [] } : {}) };
 }
 
-
-
 // ---------------------------------------------------------------------------------------
 // Picture messages: one media gallery (the scene), text blocks, then action rows.
 
@@ -125,10 +123,29 @@ export interface SceneMessage {
 
 type SceneBody = Omit<SceneMessage, "scene">;
 
+const TEXT_CAP = 4000;
+
+/** Drop empty blocks and clip from the last block backwards so the message text totals <= 4000. */
+function fitBlocks(blocks: string[]): string[] {
+  const out = blocks.filter(Boolean);
+  let excess = out.reduce((n, b) => n + b.length, 0) - TEXT_CAP;
+  for (let i = out.length - 1; i >= 0 && excess > 0; i--) {
+    const room = out[i]!.length - excess;
+    if (room < 1) {
+      excess -= out[i]!.length;
+      out.splice(i, 1);
+    } else {
+      out[i] = clip(out[i]!, room);
+      excess = 0;
+    }
+  }
+  return out;
+}
+
 function sceneComponents(scene: Scene | null, m: SceneBody) {
   const parts: (MediaGalleryBuilder | TextDisplayBuilder | ActionRowBuilder<MessageActionRowComponentBuilder>)[] = [];
   if (scene) parts.push(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${scene.name}`).setDescription(clip(scene.alt, 1024))));
-  for (const b of m.blocks ?? []) if (b) parts.push(text(b));
+  for (const b of fitBlocks(m.blocks ?? [])) parts.push(text(b));
   parts.push(...(m.rows ?? []));
   return parts;
 }
@@ -182,19 +199,23 @@ function galleryResolved(msg: Message) {
 export async function editKeep(edit: (payload: MessageEditOptions) => Promise<Message>, last: Scene, m: SceneBody): Promise<Message> {
   const again = () => edit(sceneEdit({ ...m, scene: last }) as MessageEditOptions);
   if (reupload) return again();
+  // The sticky flag is set only once the re-upload worked, so an unrelated 400 or outage
+  // does not switch the cheap path off for the rest of the process.
+  const fallBack = async (why: string) => {
+    const done = await again();
+    reupload = true;
+    console.log(`[discord] ${why}; re-uploading the picture from now on`);
+    return done;
+  };
   let result: Message;
   try {
     result = await edit({ components: sceneComponents(last, m), flags: V2, allowedMentions: NO_MENTIONS } as MessageEditOptions);
   } catch (err) {
     if ((err as { status?: number })?.status !== 400) throw err;
-    reupload = true;
-    console.log("[discord] edits cannot reference the existing picture; re-uploading it from now on");
-    return again();
+    return fallBack("edits cannot reference the existing picture");
   }
   if (galleryResolved(result)) return result;
-  reupload = true;
-  console.log("[discord] edit dropped the existing picture; re-uploading it from now on");
-  return again();
+  return fallBack("an edit dropped the existing picture");
 }
 
 /** A plain one-line message led by an icon. */

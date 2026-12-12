@@ -1,18 +1,32 @@
 import { afterAll, beforeAll, describe, expect, jest, mock, test } from "bun:test";
 import { MessageFlags } from "discord.js";
-import { eq } from "drizzle-orm";
+import { desc, eq, gte, inArray } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 
 runMigrations();
 // No network: avatars fall back to the initial circle at once.
 const realFetch = globalThis.fetch;
 globalThis.fetch = (() => Promise.reject(new Error("offline"))) as never;
+// The database is shared with the test files that run later: everything this file adds is
+// removed again (an upcoming kennismeting left here would be "the active one" for them).
+let firstEvent = 0;
+let discordSetting: { value: string } | undefined;
+beforeAll(() => {
+  firstEvent = (db.select({ id: schema.discordEvent.id }).from(schema.discordEvent).orderBy(desc(schema.discordEvent.id)).limit(1).get()?.id ?? 0) + 1;
+  discordSetting = db.select({ value: schema.setting.value }).from(schema.setting).where(eq(schema.setting.key, "discord")).get();
+});
 afterAll(() => {
   globalThis.fetch = realFetch;
-  // The database is shared with the test files that run later: an upcoming kennismeting left here
-  // would be "the active one" for them.
   db.delete(schema.kennismetingReader).where(eq(schema.kennismetingReader.kmId, "km1")).run();
   db.delete(schema.kennismeting).where(eq(schema.kennismeting.id, "km1")).run();
+  // With their stats, XP and Discord links; the reader with its lesson and audio (cascades).
+  db.delete(schema.user).where(inArray(schema.user.id, ["m-anna", "m-bo", "m-cas"])).run();
+  db.delete(schema.reader).where(eq(schema.reader.id, "mr")).run();
+  db.delete(schema.discordEvent).where(gte(schema.discordEvent.id, firstEvent)).run();
+  db.delete(schema.discordLinkCode).where(inArray(schema.discordLinkCode.discordUserId, ["8001", "8002", "8101", "8102", "8103", "8201"])).run();
+  // The banner test records its upload in the bot's settings.
+  if (discordSetting) db.update(schema.setting).set({ value: discordSetting.value }).where(eq(schema.setting.key, "discord")).run();
+  else db.delete(schema.setting).where(eq(schema.setting.key, "discord")).run();
 });
 // People can be made to fail, to test the confirmation fallback.
 const realAvatars = await import("../server/discord/avatars");

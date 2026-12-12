@@ -156,7 +156,7 @@ Every surface below replaces its current `card(...)` view. Copy keys are added t
   - the prompt;
   - four coloured answer tiles with shapes, like the site's battle stage.
   - Text line: "Sluit <t:R> · 3 van 5 hebben geantwoord" (edits throttled as now, 1.2 s).
-  - Buttons: one per option, with its shape glyph and clipped label. A second row holds Stop.
+  - Buttons: one per option, with its shape glyph and clipped label: up to five in one row, six as two rows of three. Stop sits in its own last row.
 - **Reveal picture:**
   - wrong tiles flattened to translucent;
   - the correct tile in full colour with a white ring and a check;

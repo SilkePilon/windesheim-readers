@@ -380,7 +380,8 @@ describe("review", () => {
     const done = fake();
     await onMistakeCards(done.i, ctx as never, ["know", did]);
     expect(buttons(done.last())).toHaveLength(0);
-    expect(texts(done.last()).join(" ")).toContain("2");
+    const { emo } = await import("../server/discord/emoji");
+    expect(texts(done.last())).toEqual([`${emo.txt("sparkles")} Klaar! Je kent nu **2 van de 2** vragen.`]);
     expect(db.select().from(schema.userStats).where(eq(schema.userStats.userId, "dq-user")).get()!.xp).toBe(100);
     // Somebody else's deck is not theirs.
     const stolen = fake();

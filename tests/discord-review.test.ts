@@ -190,16 +190,24 @@ describe("MistakeDeck", () => {
 describe("reviewBlocks", () => {
   const f = { heading: (t: string) => `## Je fouten · ${t}`, you: "Jij", right: "Goed", noAnswer: "geen antwoord", shape: (s: string | null) => (s ? `[${s}]` : ""), true: "Waar", false: "Niet waar" };
 
-  test("reviewBlocks caps at 10 items and 3500 characters, clips explanations to 280", () => {
-    const many: Mistake[] = Array.from({ length: 15 }, (_, i) => ({ prompt: `Vraag ${i}`, given: "fout", givenShape: "triangle", right: "goed", rightShape: "circle", explanation: "x".repeat(1000) }));
+  test("reviewBlocks caps at 10 items and 3500 characters, clips prompts to 300 and explanations to 280", () => {
+    const many: Mistake[] = Array.from({ length: 15 }, (_, i) => ({ prompt: `Vraag ${i} ${"y".repeat(400)}`, given: "fout", givenShape: "triangle", right: "goed", rightShape: "circle", explanation: "x".repeat(1000) }));
     const blocks = reviewBlocks("T", many, f);
     expect(blocks[0]).toBe("## Je fouten · T");
-    expect(blocks.join("\n\n").length).toBeLessThanOrEqual(3500);
-    expect(blocks.length - 1).toBeLessThanOrEqual(10);
+    // Every item is 629 characters (prompt, both answers, explanation): five fit, a sixth would pass 3500.
+    expect(blocks.slice(1).map((b) => b.length)).toEqual([629, 629, 629, 629, 629]);
+    const text = blocks.join("\n\n");
+    expect(text.length).toBe(16 + 5 * (2 + 629));
+    expect(text.length + 2 + 629).toBeGreaterThan(3500);
+    expect(blocks[5]!.split("\n")[0]).toBe(`**Vraag 4 ${"y".repeat(291)}…**`);
     expect(blocks[1]!).toContain("Jij: [triangle] fout");
     expect(blocks[1]!).toContain("Goed: [circle] goed");
     const sub = blocks[1]!.split("\n").find((l) => l.startsWith("-# "))!;
-    expect(sub.length - 3).toBeLessThanOrEqual(280);
+    expect(sub).toBe(`-# ${"x".repeat(279)}…`);
+    // Short items: the 10-item cap comes first.
+    const short = reviewBlocks("T", many.map((m) => ({ ...m, prompt: "q", explanation: null })), f);
+    expect(short).toHaveLength(1 + 10);
+    expect(short.join("\n\n").length).toBeLessThan(3500);
     const few = reviewBlocks("T", many.slice(0, 2), f);
     expect(few).toHaveLength(3);
   });

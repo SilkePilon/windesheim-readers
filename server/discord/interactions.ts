@@ -11,7 +11,7 @@ import { logEvent, recordError } from "./events";
 import { COLOR, card, clip, parseCid, text, v2 } from "./ui";
 import { onQuizButton, onQuizModal, startQuiz } from "./handlers/quiz";
 import { onCardsButton, startCards } from "./handlers/flashcards";
-import { onBattleButton, onBattleCommand } from "./handlers/battle";
+import { onBattleButton, onBattleCommand, onBattleModal } from "./handlers/battle";
 import { listenFromButton, listenOptions, onListenButton, onListenCommand } from "./handlers/listen";
 import { onDailyButton, onDailyCommand } from "./handlers/daily";
 import { onHelp, onKm, onLeaderboard, onLesson, onLink, onPlay, onProfile, onUnlink } from "./handlers/misc";
@@ -101,6 +101,7 @@ async function modalSubmit(i: ModalSubmitInteraction, ctx: Ctx) {
   if (!parts) return;
   const [feature, ...args] = parts;
   if (feature === "quiz") return onQuizModal(i, ctx, args);
+  if (feature === "battle") return onBattleModal(i, ctx, args);
 }
 
 export async function handleInteraction(i: Interaction) {

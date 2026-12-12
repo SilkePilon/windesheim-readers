@@ -4,8 +4,10 @@
 // Prints one JSON result line.
 const { db, schema, runMigrations } = await import("../../server/db");
 runMigrations();
+// No avatar downloads: every player gets the initial circle.
+globalThis.fetch = (async () => new Response(null, { status: 404 })) as unknown as typeof fetch;
 const battle = await import("../../server/live/battle");
-const { startBattle, onBattleButton, onBattleCommand, liveBattles } = await import("../../server/discord/handlers/battle");
+const { startBattle, onBattleButton, onBattleCommand, onBattleModal, liveBattles } = await import("../../server/discord/handlers/battle");
 const { copy } = await import("../../server/discord/i18n");
 
 db.insert(schema.reader).values({ id: "r", title: "R", fileName: "r.pdf", status: "ready", published: true }).run();
@@ -22,8 +24,8 @@ const until = async (fn: () => boolean, ms = 5000) => {
   }
 };
 
-/** Every button custom id in a Components V2 message body. */
-function buttonIds(body: { components?: { toJSON(): unknown }[] }) {
+/** Every button custom id in a Components V2 message body (builders or plain JSON). */
+function buttonIds(body: { components?: unknown[] }) {
   const ids: string[] = [];
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) return n.forEach(walk);
@@ -32,15 +34,18 @@ function buttonIds(body: { components?: { toJSON(): unknown }[] }) {
     if (o.type === 2 && typeof o.custom_id === "string") ids.push(o.custom_id);
     Object.values(o).forEach(walk);
   };
-  walk((body.components ?? []).map((c) => c.toJSON()));
+  walk((body.components ?? []).map((c) => (typeof (c as { toJSON?: unknown }).toJSON === "function" ? (c as { toJSON(): unknown }).toJSON() : c)));
   return ids;
 }
 
 let code = "";
 /** The room state when each board was sent, with its buttons. */
 const boards: { state: string; ids: string[] }[] = [];
-const record = async (body: { components?: { toJSON(): unknown }[] }) => {
+/** What Discord sends back for an edit: the message, its picture resolved to an attachment. */
+const message = { components: [{ type: 12, items: [{ media: { url: "attachment://scene.png", attachment_id: "1" } }] }] };
+const record = async (body: { components?: unknown[] }) => {
   boards.push({ state: code ? (battle.getRoom(code)?.state() ?? "gone") : "lobby", ids: buttonIds(body) });
+  return message;
 };
 // The /battle command after deferReply: the board is its (edited) reply.
 const command = { deferred: true, replied: false, reply: record, editReply: record, fetchReply: async () => ({ edit: record }) };
@@ -97,9 +102,33 @@ const byHost = press(stopId);
 await onBattleButton(byHost.i as never, ctxOf(host, "111") as never, ["stop", code]);
 out.hostStopped = battle.getRoom(code) === null;
 
-// /battle without options: Discord gives more time to answer than the site (questions are read aloud).
+// /battle without options opens the setup form; submitting it as it comes starts the battle.
+// Discord gives more time to answer than the site (questions are read aloud).
+type Form = { toJSON(): { custom_id: string; components: Record<string, any>[] } };
+const shown: { form?: Form } = {};
 const slash = {
-  options: { getString: () => null, getInteger: () => null },
+  options: { getString: () => null },
+  channelId: "c2",
+  member: { voice: { channelId: null } },
+  reply: record,
+  showModal: async (m: Form) => void (shown.form = m),
+};
+const other = ctxOf({ id: "discord:333", name: "Other", guest: true }, "333");
+await onBattleCommand(slash as never, other as never);
+if (!shown.form) throw new Error("/battle did not open the form");
+const formJson = shown.form.toJSON();
+/** Each field's preselected value(s): what Submit sends when nothing is changed. */
+const picked = new Map<string, string[]>(
+  formJson.components.filter((c) => c.type === 18).map((c) => [c.component.custom_id, c.component.options.filter((o: { default?: boolean }) => o.default).map((o: { value: string }) => o.value)]),
+);
+const field = (id: string) => {
+  const v = picked.get(id);
+  if (!v) throw new Error(`no field ${id}`);
+  return v;
+};
+const submit = {
+  customId: formJson.custom_id,
+  fields: { getRadioGroup: (id: string) => field(id)[0] ?? null, getCheckboxGroup: (id: string) => field(id), getStringSelectValues: (id: string) => field(id) },
   channelId: "c2",
   member: { voice: { channelId: null } },
   deferred: false,
@@ -111,7 +140,7 @@ const slash = {
   editReply: record,
   fetchReply: async () => ({ edit: record }),
 };
-await onBattleCommand(slash as never, ctxOf({ id: "discord:333", name: "Other", guest: true }, "333") as never);
+await onBattleModal(submit as never, other as never, formJson.custom_id.split(":").slice(2));
 const second = liveBattles().find((b) => b.channelId === "c2")!.code;
 out.defaultSeconds = (battle.getRoom(second)!.snapshot().settings as { questionSeconds: number }).questionSeconds;
 battle.endRoom(second, "bot");

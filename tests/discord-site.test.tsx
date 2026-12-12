@@ -22,6 +22,8 @@ afterAll(() => {
   if (!hadDocument) delete (globalThis as { document?: unknown }).document;
 });
 const { default: DiscordLinkPage } = await import("../src/pages/discord-link");
+const { default: DiscordRolesPage } = await import("../src/pages/discord-roles");
+const { default: DiscordConnectedPage } = await import("../src/pages/discord-connected");
 const { qk } = await import("../src/lib/queries");
 
 async function i18nFor(lng: "nl" | "en") {
@@ -71,6 +73,15 @@ const view: AdminDiscordView = {
     { id: 2, guildId: null, discordUserId: "9", kind: "link", detail: null, createdAt: now },
   ],
   errors: [{ at: now, where: "login", message: "TokenInvalid: An invalid token was provided." }],
+  roles: {
+    metadata: true,
+    verificationUrl: null,
+    expectedVerificationUrl: "https://readers.example.org/discord/roles",
+    redirectUri: "https://readers.example.org/api/discord/oauth/callback",
+    redirectRegistered: false,
+    connected: 2,
+  },
+  oauthReady: false,
 };
 
 function render(ui: React.ReactNode, i18n: Awaited<ReturnType<typeof i18nFor>>, seed: (qc: QueryClient) => void, url = "/") {
@@ -104,8 +115,31 @@ describe("admin discord page", () => {
     const html = render(<AdminDiscordPage />, await i18nFor("nl"), (qc) => qc.setQueryData(discordKeys.admin, fresh));
     expect(html).toContain("example.org/activity");
   });
+  test("the Linked Roles card: the redirect URL to copy, its state and the how-to", async () => {
+    const html = render(<AdminDiscordPage />, await i18nFor("nl"), (qc) => qc.setQueryData(discordKeys.admin, view));
+    expect(html).toContain("https://readers.example.org/api/discord/oauth/callback");
+    expect(html).toContain('aria-label="https://readers.example.org/api/discord/oauth/callback kopiëren"');
+    expect(html).toContain("Developer Portal → OAuth2 → Redirects");
+    expect(html).toContain("Nog niet toegevoegd");
+    expect(html).toContain("Level ≥ 5");
+    const done = { ...view, roles: { ...view.roles, verificationUrl: view.roles.expectedVerificationUrl, redirectRegistered: true }, oauthReady: true };
+    const ok = render(<AdminDiscordPage />, await i18nFor("en"), (qc) => qc.setQueryData(discordKeys.admin, done));
+    expect(ok).not.toContain("Not added yet");
+    expect(ok).not.toMatch(/admin\.discordBot\./);
+  });
   test("never writes the abbreviation KM in copy", () => {
-    const all = JSON.stringify([nl.admin.discordBot, nl.discordLink, nl.profile.discord, en.admin.discordBot, en.discordLink, en.profile.discord]);
+    const all = JSON.stringify([
+      nl.admin.discordBot,
+      nl.discordLink,
+      nl.discordRoles,
+      nl.discordConnected,
+      nl.profile.discord,
+      en.admin.discordBot,
+      en.discordLink,
+      en.discordRoles,
+      en.discordConnected,
+      en.profile.discord,
+    ]);
     expect(all).not.toMatch(/\bKM\b/);
   });
 });
@@ -113,18 +147,35 @@ describe("admin discord page", () => {
 describe("profile discord card", () => {
   const card = async (me: MeDiscord | null) => render(<DiscordCard />, await i18nFor("nl"), (qc) => qc.setQueryData(discordKeys.me, me));
   test("linked: name and unlink", async () => {
-    const html = await card({ linked: { discordName: "silke_dc", linkedAt: now }, botOnline: true, invite: null });
+    const html = await card({ linked: { discordName: "silke_dc", linkedAt: now }, botOnline: true, invite: null, roles: true, oauthReady: true });
     expect(html).toContain("silke_dc");
     expect(html).toContain("Ontkoppelen");
   });
   test("not linked: how to link, with the invite", async () => {
-    const html = await card({ linked: null, botOnline: true, invite: "https://discord.com/oauth2/authorize?x" });
+    const html = await card({ linked: null, botOnline: true, invite: "https://discord.com/oauth2/authorize?x", roles: false, oauthReady: false });
     expect(html).toContain("/link");
     expect(html).toContain("https://discord.com/oauth2/authorize?x");
   });
+  test('"Koppel met Discord" only when one-click linking is set up', async () => {
+    const on = await card({ linked: null, botOnline: true, invite: null, roles: false, oauthReady: true });
+    expect(on).toContain("Koppel met Discord");
+    expect(on).toContain('href="/api/discord/oauth/start?intent=link"');
+    expect(on).toContain("/link");
+    const off = await card({ linked: null, botOnline: true, invite: null, roles: false, oauthReady: false });
+    expect(off).not.toContain("Koppel met Discord");
+    expect(off).not.toContain("/api/discord/oauth/start");
+  });
+  test('linked without roles: "Rollen aanzetten"', async () => {
+    const linked = { discordName: "silke_dc", linkedAt: now };
+    const off = await card({ linked, botOnline: true, invite: null, roles: false, oauthReady: true });
+    expect(off).toContain("Rollen aanzetten");
+    expect(off).toContain('href="/api/discord/oauth/start?intent=roles"');
+    expect(await card({ linked, botOnline: true, invite: null, roles: true, oauthReady: true })).not.toContain("Rollen aanzetten");
+    expect(await card({ linked, botOnline: true, invite: null, roles: false, oauthReady: false })).not.toContain("Rollen aanzetten");
+  });
   test("hidden without a bot (404) or when the bot isn't set up", async () => {
     expect(await card(null)).toBe("");
-    expect(await card({ linked: null, botOnline: false, invite: null })).toBe("");
+    expect(await card({ linked: null, botOnline: false, invite: null, roles: false, oauthReady: false })).toBe("");
   });
 });
 
@@ -146,6 +197,56 @@ describe("discord link page", () => {
     const html = render(<DiscordLinkPage />, await i18nFor("en"), (qc) => qc.setQueryData(qk.me, { user: { displayName: "Silke" } }), "/discord/link");
     expect(html).toContain('placeholder="ABCD-EFGH"');
     expect(html).not.toMatch(/discordLink\./);
+  });
+});
+
+describe("discord connected page", () => {
+  // Public: a visitor who logged out in between still gets the message (no app shell then).
+  const page = async (search: string, lng: "nl" | "en" = "nl") =>
+    render(<DiscordConnectedPage />, await i18nFor(lng), (qc) => qc.setQueryData(qk.me, null), `/discord/connected${search}`);
+  test("/discord/connected renders the ok, taken and error texts", async () => {
+    const roles = await page("?status=ok&intent=roles");
+    expect(roles).toContain("Rollen staan aan!");
+    expect(roles).toContain("Ga terug naar Discord");
+    const link = await page("?status=ok&intent=link");
+    expect(link).toContain("Discord gekoppeld!");
+    expect(link).toContain('href="/profile"');
+    const taken = await page("?status=taken");
+    expect(taken).toContain("Dit Discord-account is al gekoppeld");
+    expect(taken).not.toContain("Rollen staan aan!");
+    const error = await page("?status=error");
+    expect(error).toContain("Koppelen lukte niet");
+    expect(error).toContain('href="/discord/roles"');
+    expect(await page("?status=cancelled")).toContain("Niet gekoppeld");
+    expect(await page("?status=expired")).toContain("Deze koppeling is verlopen");
+    // Anything else is an error, never a blank page.
+    expect(await page("?status=<b>")).toContain("Koppelen lukte niet");
+    for (const s of ["ok&intent=roles", "ok&intent=link", "taken", "cancelled", "expired", "error"]) {
+      expect(await page(`?status=${s}`, "en")).not.toMatch(/discordConnected\./);
+    }
+  });
+});
+
+describe("discord roles page", () => {
+  test("explains when the site's admin hasn't finished the setup", async () => {
+    const html = render(
+      <DiscordRolesPage />,
+      await i18nFor("nl"),
+      (qc) => qc.setQueryData(discordKeys.me, { linked: null, botOnline: true, invite: null, roles: false, oauthReady: false }),
+      "/discord/roles",
+    );
+    expect(html).toContain("De beheerder van de site moet het koppelen met Discord nog afmaken");
+    expect(html).not.toContain("/api/discord/oauth/start");
+  });
+  test("when it's set up: on its way to Discord, with a link in case the browser doesn't go", async () => {
+    const html = render(
+      <DiscordRolesPage />,
+      await i18nFor("en"),
+      (qc) => qc.setQueryData(discordKeys.me, { linked: null, botOnline: true, invite: null, roles: false, oauthReady: true }),
+      "/discord/roles",
+    );
+    expect(html).toContain('href="/api/discord/oauth/start?intent=roles"');
+    expect(html).not.toMatch(/discordRoles\./);
   });
 });
 

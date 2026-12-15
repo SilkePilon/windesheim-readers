@@ -129,15 +129,24 @@ export async function deleteAccount(userId: string, opts: { inactiveAt?: number 
     db.delete(schema.discordLinkCode).where(eq(schema.discordLinkCode.discordUserId, id)).run();
   }
 
+  // Screenshots of reports sent while we were busy above: their rows go in the transaction,
+  // their files right after it.
+  let late: string[] = [];
   const deleted = db.transaction((tx) => {
     // The sweep's snapshot may be stale: someone who came back in the meantime keeps the account.
     if (!stillInactive()) return false;
-    tx.delete(schema.feedback).where(eq(schema.feedback.userId, userId)).run();
+    late = tx
+      .delete(schema.feedback)
+      .where(eq(schema.feedback.userId, userId))
+      .returning({ screenshot: schema.feedback.screenshot })
+      .all()
+      .flatMap((r) => (r.screenshot ? [r.screenshot] : []));
     tx.delete(schema.emailSendLog).where(eq(schema.emailSendLog.email, u.email.toLowerCase())).run();
     // Sessions, progress, XP, badges, DPD scores, Discord tokens: ON DELETE CASCADE.
     tx.delete(schema.user).where(eq(schema.user.id, userId)).run();
     return true;
   });
+  for (const name of late) await deleteScreenshot(name).catch((err) => console.error("[account] late screenshot delete failed", err));
   if (deleted) forgetSeen(userId);
   return deleted;
 }

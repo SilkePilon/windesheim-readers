@@ -17,10 +17,10 @@ await i18n.use(initReactI18next).init({
 
 const kms = fixture as DpdKm[];
 
-function render(list: DpdKm[]) {
+function render(list: DpdKm[], defaultOpen?: number[]) {
   return renderToString(
     <I18nextProvider i18n={i18n}>
-      <DpdTable kms={list} />
+      <DpdTable kms={list} defaultOpen={defaultOpen} />
     </I18nextProvider>,
   );
 }
@@ -39,14 +39,14 @@ function scanTags(src: string) {
 const textOf = (html: string, tag: { name: string; end: number }) =>
   html.slice(tag.end, html.indexOf(`</${tag.name}>`, tag.end)).replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "");
 
-const html = render(kms);
+const html = render(kms, [4]);
 const tags = scanTags(html);
 const cell = (src: { html: string; tags: ReturnType<typeof scanTags> }, row: string, activity: string) =>
   src.tags.find((t) => t.name === "td" && t.attrs["data-row"] === row && t.attrs["data-activity"] === activity)!;
 const page = { html, tags };
 
 describe("DpdTable", () => {
-  test("a subject cell of the newest Kennismeting shows correct (total) as a light tint of its band", () => {
+  test("a subject cell shows correct (total) as a light tint of its band", () => {
     // Kennismeting 4, Gebruikersinteractie, Analyseren: 6 of 9 = 0.667 → light green, as a tint with a solid edge.
     const td = cell(page, "4|Gebruikersinteractie", "analyseren");
     expect(td.attrs.style).toContain("background:color-mix(in oklab, rgb(141,204,107) 28%, transparent)");
@@ -74,30 +74,32 @@ describe("DpdTable", () => {
       expect(td.attrs.class).toContain("bg-track");
       expect(td.attrs.title).toContain("niet gemaakt");
     }
-    // Opened (alone, so it is the newest), its subject rows are grey outlines.
-    const open = render(kms.filter((k) => k.km === 3));
+    // Opened, its subject rows are grey outlines.
+    const open = render(kms.filter((k) => k.km === 3), [3]);
     const sub = cell({ html: open, tags: scanTags(open) }, "3|Software", "analyseren");
     expect(sub.attrs.style).toBeUndefined();
     expect(sub.attrs.class).toContain("bg-transparent");
   });
 
-  test("the newest Kennismeting the student took starts open, not a newer one they missed", () => {
-    const list = [...kms.filter((k) => k.km !== 3), { ...kms.find((k) => k.km === 3)!, km: 5 }];
-    const out = render(list);
-    const expanded = scanTags(out).filter((t) => t.name === "button" && t.attrs["aria-expanded"] === "true");
-    expect(expanded.map((b) => textOf(out, b))).toEqual(["4Kennismeting 4"]);
+  test("every Kennismeting starts closed, without subject rows", () => {
+    const out = render(kms);
+    const outTags = scanTags(out);
+    const toggles = outTags.filter((t) => t.name === "button" && "aria-expanded" in t.attrs);
+    expect(toggles).toHaveLength(4);
+    expect(toggles.every((b) => b.attrs["aria-expanded"] === "false")).toBe(true);
+    expect(outTags.filter((t) => t.name === "tr" && t.attrs["data-row"]?.includes("|"))).toEqual([]);
   });
 
   test("a null cell shows a dash", () => {
-    // Kennismeting 1 has Organisatieprocessen without Manage & Control; renumbered so it is the newest (open).
+    // Kennismeting 1 has Organisatieprocessen without Manage & Control; renumbered and opened.
     const km1 = { ...kms[0]!, km: 5 };
-    const one = render([...kms, km1]);
+    const one = render([...kms, km1], [5]);
     const td = cell({ html: one, tags: scanTags(one) }, "5|Organisatieprocessen", "manage_control");
     expect(textOf(one, td)).toBe("–");
     expect(td.attrs.style).toBeUndefined();
   });
 
-  test("rows are labelled Kennismeting n with a toggle; only the newest is open", () => {
+  test("rows are labelled Kennismeting n with a toggle; only the opened one shows subjects", () => {
     const toggles = tags.filter((t) => t.name === "button" && "aria-expanded" in t.attrs);
     // The full label (shown from sm, read by screen readers), after the phone label (the number, aria-hidden).
     expect(toggles.map((b) => textOf(html, b))).toEqual(["1Kennismeting 1", "2Kennismeting 2", "3Kennismeting 3niet gemaakt", "4Kennismeting 4"]);

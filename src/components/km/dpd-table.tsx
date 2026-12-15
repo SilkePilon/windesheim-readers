@@ -14,13 +14,19 @@ type Cells = DpdKm["totals"];
  * with its activity totals, each opening into its subject rows ("↳ Software"), `–` where DPD
  * shows "--". Subject cells are lighter (a tint with a band-coloured edge) so they read as
  * part of the row above. A Kennismeting DPD greyed out (not taken) is grey here too.
- * Only the newest Kennismeting the student took starts open. Short labels below `sm`.
+ * Every Kennismeting starts closed (`defaultOpen` opens some). Short labels below `sm`.
  */
-export function DpdTable({ kms, className }: { kms: DpdKm[]; className?: string }) {
+export function DpdTable({
+  kms,
+  defaultOpen = [],
+  className,
+}: {
+  kms: DpdKm[];
+  defaultOpen?: readonly number[];
+  className?: string;
+}) {
   const { t } = useTranslation();
-  const taken = kms.filter((k) => !k.missed);
-  const newest = (taken.length ? taken : kms).reduce((n, k) => Math.max(n, k.km), -Infinity);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set([newest]));
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(defaultOpen));
   const toggle = (km: number) => setOpen((prev) => toggleKm(prev, km));
   const label = (full: string, short: string) => (
     <>

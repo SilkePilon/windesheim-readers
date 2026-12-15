@@ -49,7 +49,7 @@ export function BadgeIconTile({ id, earned, className, iconClassName }: { id: Ba
   );
 }
 
-function ProgressBar({ value, target, className }: { value: number; target: number; className?: string }) {
+export function ProgressBar({ value, target, className }: { value: number; target: number; className?: string }) {
   return (
     <span className={cn("block h-1.5 w-full overflow-hidden rounded-full bg-track", className)}>
       <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round((value / target) * 100)}%` }} />
@@ -90,7 +90,6 @@ export function BadgeCellSkeleton({ id }: { id: BadgeId }) {
 export function BadgeCell({ badge }: { badge: BadgeStatus }) {
   const { t, i18n } = useTranslation();
   const { id, earnedAt, progress } = badge;
-  const { tier } = BADGES[id];
   const name = t(`badges.${id}.name`);
   const num = (n: number) => n.toLocaleString(i18n.language);
   const progressText = progress && t("profile.badgeProgress", { value: num(progress.value), target: num(progress.target) });
@@ -120,30 +119,43 @@ export function BadgeCell({ badge }: { badge: BadgeStatus }) {
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent collisionPadding={12} className="w-64 gap-0 rounded-[16px] p-3.5 shadow-[0_5px_0_var(--chunky)] ring-0">
-        <div className="flex items-center gap-3">
-          <BadgeIconTile id={id} earned={!!earnedAt} className="size-12 shrink-0 rounded-[16px] p-[2.5px] [&>span]:rounded-[13.5px]" />
-          <div className="min-w-0">
-            <p className="font-heading text-base leading-tight font-semibold break-words">{name}</p>
-            <p className="text-xs font-bold text-muted-foreground">{t("profile.badgeTier", { tier: t(`badgeTiers.${tier}`) })}</p>
-          </div>
-        </div>
-        <p className="mt-2 text-sm font-semibold">{t(`badges.${id}.desc`)}</p>
-        {earnedAt ? (
-          <p className="mt-1.5 text-xs font-bold text-success-shade dark:text-success">
-            {t("profile.earnedOn", {
-              date: new Date(earnedAt).toLocaleDateString(i18n.language, { day: "numeric", month: "long", year: "numeric" }),
-            })}
-          </p>
-        ) : progress ? (
-          <div className="mt-2 flex items-center gap-2">
-            <ProgressBar value={progress.value} target={progress.target} />
-            <span className="shrink-0 text-xs font-bold text-muted-foreground tabular-nums">{progressText}</span>
-          </div>
-        ) : (
-          <p className="mt-1.5 text-xs font-bold text-muted-foreground">{t("profile.lockedBadge")}</p>
-        )}
-      </PopoverContent>
+      <BadgeDetailsPopover badge={badge} />
     </Popover>
+  );
+}
+
+/** The tap-for-details popover of a badge (profile grid, showcase rows). Sits inside a `<Popover>`. */
+export function BadgeDetailsPopover({ badge }: { badge: BadgeStatus }) {
+  const { t, i18n } = useTranslation();
+  const { id, earnedAt, progress } = badge;
+  const { tier } = BADGES[id];
+  const name = t(`badges.${id}.name`);
+  const num = (n: number) => n.toLocaleString(i18n.language);
+  const progressText = progress && t("profile.badgeProgress", { value: num(progress.value), target: num(progress.target) });
+  return (
+    <PopoverContent collisionPadding={12} className="w-64 gap-0 rounded-[16px] p-3.5 shadow-[0_5px_0_var(--chunky)] ring-0">
+      <div className="flex items-center gap-3">
+        <BadgeIconTile id={id} earned={!!earnedAt} className="size-12 shrink-0 rounded-[16px] p-[2.5px] [&>span]:rounded-[13.5px]" />
+        <div className="min-w-0">
+          <p className="font-heading text-base leading-tight font-semibold break-words">{name}</p>
+          <p className="text-xs font-bold text-muted-foreground">{t("profile.badgeTier", { tier: t(`badgeTiers.${tier}`) })}</p>
+        </div>
+      </div>
+      <p className="mt-2 text-sm font-semibold">{t(`badges.${id}.desc`)}</p>
+      {earnedAt ? (
+        <p className="mt-1.5 text-xs font-bold text-success-shade dark:text-success">
+          {t("profile.earnedOn", {
+            date: new Date(earnedAt).toLocaleDateString(i18n.language, { day: "numeric", month: "long", year: "numeric" }),
+          })}
+        </p>
+      ) : progress ? (
+        <div className="mt-2 flex items-center gap-2">
+          <ProgressBar value={progress.value} target={progress.target} />
+          <span className="shrink-0 text-xs font-bold text-muted-foreground tabular-nums">{progressText}</span>
+        </div>
+      ) : (
+        <p className="mt-1.5 text-xs font-bold text-muted-foreground">{t("profile.lockedBadge")}</p>
+      )}
+    </PopoverContent>
   );
 }

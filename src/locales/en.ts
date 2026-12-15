@@ -475,6 +475,13 @@ const en: Messages = {
     earnedBadge: "Earned",
     lockedBadge: "Not earned yet",
     badgeProgress: "{{value}} / {{target}}",
+    recentlyEarned: "Recently earned",
+    almostThere: "Almost there",
+    allBadges: "All badges",
+    allBadgesHint: "All your badges by category, with your progress.",
+    allCategories: "All",
+    badgeFilter: "Category",
+    noBadgesYet: "No badges yet. Your first one is close.",
     badgeTier: "{{tier}} badge",
     discord: {
       title: "Discord",

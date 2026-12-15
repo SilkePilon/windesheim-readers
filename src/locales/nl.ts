@@ -473,6 +473,13 @@ const nl = {
     earnedBadge: "Verdiend",
     lockedBadge: "Nog niet verdiend",
     badgeProgress: "{{value}} / {{target}}",
+    recentlyEarned: "Recent behaald",
+    almostThere: "Bijna binnen",
+    allBadges: "Alle badges",
+    allBadgesHint: "Al je badges per categorie, met je voortgang.",
+    allCategories: "Alles",
+    badgeFilter: "Categorie",
+    noBadgesYet: "Nog geen badges. Je eerste is dichtbij.",
     badgeTier: "{{tier}}-badge",
     discord: {
       title: "Discord",

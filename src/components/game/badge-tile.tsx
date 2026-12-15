@@ -57,34 +57,12 @@ export function ProgressBar({ value, target, className }: { value: number; targe
   );
 }
 
-// Shared by BadgeCell and its loading skeleton, so the skeleton takes exactly the same space.
 const CELL = "group flex min-w-0 flex-col items-center gap-1.5 rounded-[20px] text-center";
 // Names wrap between words only (no hyphenation, balanced lines); every name fits a
 // 360px-wide phone's cell (checked in the P1 fix round).
 const CELL_NAME = "-mx-1 line-clamp-2 w-[calc(100%+0.5rem)] text-[10.5px] leading-tight font-bold text-balance hyphens-none";
 const CELL_PROGRESS = "-mt-0.5 flex w-full flex-col items-center gap-0.5";
 const CELL_PROGRESS_TEXT = "text-[10px] leading-none font-bold tabular-nums";
-
-/**
- * Loading stand-in for a BadgeCell, built from the catalogue: a pulsing tile, the name
- * (transparent, so it wraps to the same lines) and the progress row a locked badge has.
- */
-export function BadgeCellSkeleton({ id }: { id: BadgeId }) {
-  const { t } = useTranslation();
-  const target = BADGES[id].progress?.target;
-  return (
-    <div aria-hidden className={CELL}>
-      <span className="aspect-square w-full animate-pulse rounded-[20px] bg-track shadow-[0_4px_0_var(--chunky)] motion-reduce:animate-none" />
-      <span className={cn(CELL_NAME, "text-transparent")}>{t(`badges.${id}.name`)}</span>
-      {target != null && (
-        <span className={CELL_PROGRESS}>
-          <span className="block h-1.5 w-full max-w-14 rounded-full bg-track" />
-          <span className={cn(CELL_PROGRESS_TEXT, "text-transparent")}>{t("profile.badgeProgress", { value: 0, target })}</span>
-        </span>
-      )}
-    </div>
-  );
-}
 
 /** Profile grid cell: the medal, its name, a progress bar when locked; tap → details. */
 export function BadgeCell({ badge }: { badge: BadgeStatus }) {

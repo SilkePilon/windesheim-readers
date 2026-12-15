@@ -18,6 +18,16 @@ import { showHelpButton } from "@shared/help-button";
  * Used as a layout route (renders the `Outlet`), or by a page that picks its own shell
  * per state (battle) with `children`.
  */
+/**
+ * Max width of the main column. Home and the kennismeting page (table + practice column) use the
+ * full desktop width; admin and the two-column profile a wide one; other pages keep a reading column.
+ */
+export function mainWidth(pathname: string) {
+  if (pathname === "/" || pathname === "/km") return "max-w-7xl";
+  if (pathname === "/profile" || pathname === "/admin" || pathname.startsWith("/admin/")) return "max-w-6xl";
+  return "max-w-5xl";
+}
+
 export function AppLayout({ children }: { children?: ReactNode }) {
   const items = useNavItems();
   const { pathname, search } = useLocation();
@@ -30,9 +40,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
         : undefined,
     [],
   );
-  const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
-  // Home, the KM page (table + practice column) and admin use the desktop width; other pages keep a reading column.
-  const width = pathname === "/" || pathname === "/km" ? "max-w-7xl" : isAdminPage ? "max-w-6xl" : "max-w-5xl";
+  const width = mainWidth(pathname);
 
   return (
     <div className="min-h-dvh">

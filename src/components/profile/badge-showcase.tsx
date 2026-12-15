@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import { BADGES } from "@shared/badges";
@@ -27,6 +27,7 @@ export function BadgeShowcase() {
   const { t } = useTranslation();
   const { data: badges } = useBadges();
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const recent = badges ? recentBadges(badges) : [];
   const near = badges ? nearlyThere(badges) : [];
   const earned = badges?.filter((b) => b.earnedAt).length ?? 0;
@@ -38,6 +39,7 @@ export function BadgeShowcase() {
           {badges && <span className="font-sans text-[13px] font-extrabold text-muted-foreground tabular-nums">{t("profile.badgeCount", { n: earned, total: badges.length })}</span>}
         </h2>
         <button
+          ref={opener}
           type="button"
           disabled={!badges}
           onClick={() => setOpen(true)}
@@ -76,7 +78,7 @@ export function BadgeShowcase() {
         </>
       )}
 
-      {badges && <AllBadges badges={badges} open={open} onOpenChange={setOpen} />}
+      {badges && <AllBadges badges={badges} open={open} onOpenChange={setOpen} returnFocus={opener} />}
     </Card>
   );
 }

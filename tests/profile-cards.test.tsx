@@ -38,6 +38,12 @@ describe("WeekCard", () => {
     for (const d of ["ma", "di", "wo", "do", "vr", "za", "zo"]) expect(html).toContain(`>${d}<`);
   });
 
+  test("a 1-day streak reads as one day, not 'dagen'", async () => {
+    const html = await render(<WeekCard data={data} streak={1} weekXp={240} />);
+    expect(html).toContain("1 dag streak");
+    expect(await render(<WeekCard data={data} streak={9} weekXp={240} />)).toContain("9 dagen streak");
+  });
+
   test("loading: seven placeholders, no numbers", async () => {
     const html = await render(<WeekCard data={undefined} streak={0} weekXp={0} />);
     expect(count(html, /data-state=/g)).toBe(0);

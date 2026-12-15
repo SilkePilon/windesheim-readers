@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { BADGE_CATEGORIES, BADGES, type BadgeCategory } from "@shared/badges";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,11 +17,26 @@ const subscribeWide = (cb: () => void) => {
 const isWide = () => window.matchMedia(WIDE).matches;
 
 /** Every badge, grouped by category with a chip filter: a drawer on phones, a dialog on desktop. */
-export function AllBadges({ badges, open, onOpenChange }: { badges: BadgeStatus[]; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function AllBadges({
+  badges,
+  open,
+  onOpenChange,
+  returnFocus,
+}: {
+  badges: BadgeStatus[];
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** The button that opened it: there is no Radix trigger, so focus is sent back by hand. */
+  returnFocus: RefObject<HTMLElement | null>;
+}) {
   const { t } = useTranslation();
   const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
   const [filter, setFilter] = useState<BadgeCategory | "all">("all");
   const earned = badges.filter((b) => b.earnedAt).length;
+  const backToOpener = (e: Event) => {
+    e.preventDefault();
+    returnFocus.current?.focus();
+  };
   const title = (
     <>
       {t("profile.allBadges")}{" "}
@@ -54,7 +69,7 @@ export function AllBadges({ badges, open, onOpenChange }: { badges: BadgeStatus[
   if (wide)
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex max-h-[min(86dvh,760px)] flex-col gap-0 overflow-hidden rounded-[26px] bg-card p-0 ring-0 shadow-[0_6px_0_var(--chunky),0_24px_48px_-16px_rgba(36,26,74,0.35)] sm:max-w-2xl dark:shadow-[0_6px_0_var(--chunky),0_24px_48px_-12px_rgba(0,0,0,0.6)]">
+        <DialogContent onCloseAutoFocus={backToOpener} className="flex max-h-[min(86dvh,760px)] flex-col gap-0 overflow-hidden rounded-[26px] bg-card p-0 ring-0 shadow-[0_6px_0_var(--chunky),0_24px_48px_-16px_rgba(36,26,74,0.35)] sm:max-w-2xl dark:shadow-[0_6px_0_var(--chunky),0_24px_48px_-12px_rgba(0,0,0,0.6)]">
           <DialogHeader className="px-5 pt-5 pb-1 pr-12">
             <DialogTitle className="font-heading text-[22px] leading-tight font-semibold">{title}</DialogTitle>
             <DialogDescription className="sr-only">{t("profile.allBadgesHint")}</DialogDescription>
@@ -65,7 +80,7 @@ export function AllBadges({ badges, open, onOpenChange }: { badges: BadgeStatus[
     );
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[92dvh] rounded-t-[26px] border-0 bg-card data-[vaul-drawer-direction=bottom]:max-h-[92dvh] data-[vaul-drawer-direction=bottom]:rounded-t-[26px] data-[vaul-drawer-direction=bottom]:border-t-0">
+      <DrawerContent onCloseAutoFocus={backToOpener} className="max-h-[92dvh] rounded-t-[26px] border-0 bg-card data-[vaul-drawer-direction=bottom]:max-h-[92dvh] data-[vaul-drawer-direction=bottom]:rounded-t-[26px] data-[vaul-drawer-direction=bottom]:border-t-0">
         <DrawerHeader className="px-5 pt-3 pb-1 text-left md:text-left">
           <DrawerTitle className="font-heading text-[22px] leading-tight font-semibold">{title}</DrawerTitle>
           <DrawerDescription className="sr-only">{t("profile.allBadgesHint")}</DrawerDescription>

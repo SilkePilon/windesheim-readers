@@ -19,7 +19,7 @@ export function WeekCard({ data, streak, weekXp }: { data: ProfileOverview | und
         {streak > 0 && (
           <span className="inline-flex items-center gap-1 text-[13px] font-extrabold text-muted-foreground">
             <Flame aria-hidden className="size-3.5 text-warning-shade dark:text-warning" strokeWidth={2.6} />
-            {t("profile.streakDays", { n: streak })}
+            {t("profile.streakDays", { count: streak })}
           </span>
         )}
       </div>

@@ -18,14 +18,13 @@ import { AccountCard, AppSettings, InfoSettings, ProfileSettings } from "@/compo
 import { resetFeedback } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
-// From `lg`: a sticky profile column (card, stats, settings) beside the progress column.
+// From `lg`: a profile column (card, stats, settings) beside the progress column.
 // Below it: one column, and the settings come after the badges. The column wrappers are
 // `display: contents` there, so each card's `order` places it in the single column.
 const LAYOUT = "flex flex-col gap-4 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-6";
 const COL = "contents lg:flex lg:flex-col lg:gap-[18px]";
-// Sticky only when it fits: a column taller than the window scrolls inside itself. The
-// padding keeps the cards' chunky shadows and focus rings clear of the scroll edge.
-const LEFT = "lg:sticky lg:top-4 lg:-m-2 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-2";
+// Not sticky: the column is ~1,000px tall, and capping it to the window made an inner scroll
+// box that hid the account card below the fold on ordinary laptop screens.
 
 export default function ProfilePage() {
   const { t } = useTranslation();
@@ -59,7 +58,7 @@ export default function ProfilePage() {
   return (
     <Page wide>
       <div className={LAYOUT}>
-        <div className={cn(COL, LEFT)}>
+        <div className={COL}>
           <div className="order-1 lg:order-none">
             <ProfileCard me={me} />
           </div>

@@ -80,7 +80,7 @@ function Oefentoets({ view }: { view: KmView }) {
         </div>
         {dpd ? (
           <>
-            {/* Keyed by the import, so a new import opens its newest Kennismeting again. */}
+            {/* Keyed by the import, so a new import starts with every Kennismeting closed again. */}
             <DpdTable key={dpd.fetchedAt} kms={dpd.kms} />
             <KmLegend className="px-1 sm:px-0" practice={false} missed={dpd.kms.some((k) => k.missed)} />
             <DpdFooter

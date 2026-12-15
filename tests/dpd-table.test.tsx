@@ -83,10 +83,11 @@ describe("DpdTable", () => {
 
   test("every Kennismeting starts closed, without subject rows", () => {
     const out = render(kms);
-    const toggles = scanTags(out).filter((t) => t.name === "button" && "aria-expanded" in t.attrs);
+    const outTags = scanTags(out);
+    const toggles = outTags.filter((t) => t.name === "button" && "aria-expanded" in t.attrs);
     expect(toggles).toHaveLength(4);
     expect(toggles.every((b) => b.attrs["aria-expanded"] === "false")).toBe(true);
-    expect(out).not.toContain("↳");
+    expect(outTags.filter((t) => t.name === "tr" && t.attrs["data-row"]?.includes("|"))).toEqual([]);
   });
 
   test("a null cell shows a dash", () => {

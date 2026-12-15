@@ -22,6 +22,8 @@ export const user = sqliteTable("user", {
   locale: text("locale", { enum: ["nl", "en"] }), // null = never chosen (UI follows the browser)
   /** Email used for DPD (Kennismeting) results; null = not set. */
   dpdEmail: text("dpd_email"),
+  /** Last request with a session, to the hour (see server/middleware.ts); null = createdAt. Drives the inactivity cleanup. */
+  lastSeenAt: ts("last_seen_at"),
 });
 
 export const session = sqliteTable("session", {

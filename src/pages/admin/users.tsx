@@ -14,6 +14,7 @@ import { Pill } from "@/components/admin/status-pill";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/error-text";
 import { qk, useMe } from "@/lib/queries";
+import { lastActiveText } from "@/lib/last-active";
 
 interface UserRow {
   id: string;
@@ -22,6 +23,8 @@ interface UserRow {
   nickname: string | null;
   role: "user" | "admin";
   createdAt: string;
+  /** ms; null = no visit or XP recorded yet. */
+  lastActiveAt: number | null;
   xp: number | null;
   streak: number | null;
   envAdmin: boolean;
@@ -60,6 +63,7 @@ export default function AdminUsersPage() {
             <TableRow className="hover:bg-transparent">
               <TableHead className={`pl-4 ${head}`}>{t("admin.usersTable.name")}</TableHead>
               <TableHead className={`text-right ${head}`}>XP</TableHead>
+              <TableHead className={`hidden md:table-cell ${head}`}>{t("admin.usersTable.lastActive")}</TableHead>
               <TableHead className={`hidden sm:table-cell ${head}`}>{t("admin.usersTable.joined")}</TableHead>
               <TableHead className={`pr-4 ${head}`}>{t("admin.usersTable.role")}</TableHead>
             </TableRow>
@@ -96,6 +100,15 @@ export default function AdminUsersPage() {
                     </div>
                   </TableCell>
                   <TableCell className="text-right font-heading font-semibold tabular-nums">{u.xp ?? 0}</TableCell>
+                  <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
+                    {u.lastActiveAt ? (
+                      <time dateTime={new Date(u.lastActiveAt).toISOString()} title={new Date(u.lastActiveAt).toLocaleString(i18n.language)}>
+                        {lastActiveText(u.lastActiveAt, i18n.language)}
+                      </time>
+                    ) : (
+                      t("admin.usersTable.neverActive")
+                    )}
+                  </TableCell>
                   <TableCell className="hidden text-muted-foreground sm:table-cell">{new Date(u.createdAt).toLocaleDateString(i18n.language)}</TableCell>
                   <TableCell className="pr-4">
                     {u.envAdmin ? (

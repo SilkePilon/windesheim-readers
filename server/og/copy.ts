@@ -16,6 +16,10 @@ export const OG_COPY = {
     loginDescription: "Log in met je Windesheim-mail. Je krijgt een inloglink, geen wachtwoord nodig.",
     aboutTitle: "Over Windesheim Readers",
     aboutDescription: "Gemaakt door een student, voor studenten: korte lessen, flashcards, quizzen, luisterlessen en battles om je reader echt te leren.",
+    privacyTitle: "Privacyverklaring · Windesheim Readers",
+    privacyDescription: "Welke gegevens Windesheim Readers bewaart, waarom, hoe lang, en hoe je ze downloadt of verwijdert.",
+    termsTitle: "Gebruiksvoorwaarden · Windesheim Readers",
+    termsDescription: "De afspraken voor het gebruik van Windesheim Readers, een studentenproject voor Windesheim-studenten.",
     lessonTitle: "Les in Windesheim Readers",
     lessonDescription: "Een les uit je reader: samenvatting, flashcards en een quiz. Log in om verder te spelen.",
     battle: {
@@ -57,6 +61,10 @@ export const OG_COPY = {
     loginDescription: "Sign in with your Windesheim email. You get a sign-in link, no password needed.",
     aboutTitle: "About Windesheim Readers",
     aboutDescription: "Made by a student, for students: short lessons, flashcards, quizzes, audio lessons and battles to really learn your reader.",
+    privacyTitle: "Privacy policy · Windesheim Readers",
+    privacyDescription: "What data Windesheim Readers keeps, why, for how long, and how to download or delete it.",
+    termsTitle: "Terms of service · Windesheim Readers",
+    termsDescription: "The rules for using Windesheim Readers, a student project for Windesheim students.",
     lessonTitle: "Lesson in Windesheim Readers",
     lessonDescription: "A lesson from your reader: summary, flashcards and a quiz. Sign in to keep playing.",
     battle: {

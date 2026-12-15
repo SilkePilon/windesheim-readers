@@ -20,6 +20,7 @@ import { api, ApiError, parseRetryAfter } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import { notifyError } from "@/lib/notify-error";
 import { resetFeedback } from "@/lib/feedback";
+import { cn } from "@/lib/utils";
 
 const ROW =
   "flex min-h-12 w-full items-center gap-3 border-t-2 border-background px-4 py-3 text-left text-sm font-bold outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-60";
@@ -67,6 +68,7 @@ export function ExportRow() {
     <button type="button" className={ROW} disabled={exp.isPending} onClick={() => exp.mutate()}>
       {exp.isPending ? <Spinner className="size-4 shrink-0 text-primary" /> : <FileDown className="size-4 shrink-0 text-primary" />}
       <span className="min-w-0 flex-1">{t("profile.exportRow")}</span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
     </button>
   );
 }
@@ -101,9 +103,10 @@ export function DeleteAccountRow() {
           setTyped("");
           setOpen(true);
         }}
-        className={`${ROW} text-danger hover:bg-danger/5`}
+        // Quiet on purpose: muted until hovered or focused, so it never reads as an everyday action.
+        className={cn(ROW, "min-h-[46px] text-[13px] font-semibold text-muted-foreground hover:bg-danger/5 hover:text-danger-shade focus-visible:text-danger-shade dark:hover:text-danger dark:focus-visible:text-danger")}
       >
-        <Trash2 className="size-4 shrink-0" />
+        <Trash2 className="size-[15px] shrink-0" />
         <span className="min-w-0 flex-1">{t("profile.deleteRow")}</span>
       </button>
       <AlertDialog open={open} onOpenChange={(o) => !remove.isPending && setOpen(o)}>

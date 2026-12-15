@@ -33,6 +33,8 @@ import { aiStubEnabled } from "../ai/speech";
 import { chapterPath, PUBLIC_AUDIO_COLUMNS, publicAudio } from "../ai/audio";
 import { serveChapter } from "../lib/audio-file";
 import * as input from "../lib/input";
+import { deleteAccount, exportAccount } from "../lib/account";
+import { auth } from "../auth";
 
 /** Today's quiz XP factor for this user and lesson (diminishing after 3 quizzes per day). */
 export async function todayQuizFactor(userId: string, lessonId: string) {
@@ -208,6 +210,25 @@ export const learn = new Hono<AppEnv>()
   .patch("/me", limits.writes, async (c) => {
     const body = input.patchMe.parse(await c.req.json());
     await db.update(schema.user).set(body).where(eq(schema.user.id, c.get("user").id));
+    return c.json({ ok: true });
+  })
+
+  /** Everything stored about this account as a JSON file (privacy: right of access and portability). */
+  .get("/me/export", limits.account, (c) => {
+    const data = exportAccount(c.get("user").id);
+    if (!data) return c.json({ error: "NOT_FOUND" }, 404);
+    c.header("content-disposition", `attachment; filename="windesheim-readers-${dayKey()}.json"`);
+    c.header("cache-control", "no-store");
+    return c.body(JSON.stringify(data, null, 2), 200, { "content-type": "application/json; charset=utf-8" });
+  })
+
+  /** Deletes the account and all its data, and signs this browser out. */
+  .delete("/me", limits.account, async (c) => {
+    input.deleteMe.parse(await c.req.json());
+    // Sign out first: its response clears the session cookie, which we pass on.
+    const out = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true }).catch(() => null);
+    await deleteAccount(c.get("user").id);
+    for (const cookie of out?.headers.getSetCookie() ?? []) c.header("set-cookie", cookie, { append: true });
     return c.json({ ok: true });
   })
 

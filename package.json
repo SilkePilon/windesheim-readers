@@ -1,6 +1,7 @@
 {
   "name": "windesheim-readers",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n api,web \"bun --watch server/index.ts\" \"vite\"",

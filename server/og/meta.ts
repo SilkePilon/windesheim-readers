@@ -55,6 +55,8 @@ export function metaForPath(
 
   if (clean === "/login") return { ...defaults, title: t.loginTitle, description: t.loginDescription, url: `${base}/login` };
   if (clean === "/about") return { ...defaults, title: t.aboutTitle, description: t.aboutDescription, url: `${base}/about` };
+  if (clean === "/privacy") return { ...defaults, title: t.privacyTitle, description: t.privacyDescription, url: `${base}/privacy` };
+  if (clean === "/terms") return { ...defaults, title: t.termsTitle, description: t.termsDescription, url: `${base}/terms` };
   if (clean.startsWith("/lesson/")) return { ...defaults, title: t.lessonTitle, description: t.lessonDescription };
 
   const m = BATTLE_PATH.exec(path);

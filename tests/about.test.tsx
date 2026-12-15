@@ -34,6 +34,12 @@ describe("AboutContent", () => {
       expect(html).toContain("/brand/maker.jpg");
       expect(html).toContain(lng === "nl" ? "Eerstejaars student HBO-ICT aan Windesheim" : "First-year HBO-ICT student at Windesheim");
       expect(html).not.toMatch(/\babout\.[a-z]+/i);
+      // The code is AGPL; the readers are explicitly not open source.
+      expect(html).toContain("/blob/main/LICENSE");
+      expect(html).toContain("AGPL-3.0");
+      expect(html).toContain(lng === "nl" ? "niet open source" : "not open source");
+      expect(html).toContain('href="/privacy"');
+      expect(html).toContain('href="/terms"');
     });
   }
 });

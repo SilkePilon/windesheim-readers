@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,6 +17,10 @@ import { ApiError, parseRetryAfter } from "@/lib/api";
 import { rateLimitText } from "@/lib/error-text";
 import { LIMITS } from "@shared/limits";
 import { loginReturnPath } from "@/lib/return-path";
+
+const FOOTER_LINK =
+  "inline-flex min-h-11 items-center rounded-md px-2 text-xs font-bold text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
+const INLINE = "rounded-sm font-bold text-foreground underline underline-offset-2 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50";
 
 const ALLOWED = /@(student\.)?windesheim\.nl$/i;
 const LAST_EMAIL = "wr.login.email";
@@ -194,16 +198,27 @@ export default function LoginPage() {
               {sending && <Spinner />} {t("login.send")}
             </Button>
             <p className="mt-4 text-center text-xs font-semibold text-muted-foreground">{t("login.hint")}</p>
+            <p className="mt-2 text-center text-xs font-semibold text-balance text-muted-foreground">
+              <Trans
+                i18nKey="login.agree"
+                components={{ terms: <Link to="/terms" className={INLINE} />, privacy: <Link to="/privacy" className={INLINE} /> }}
+              />
+            </p>
           </form>
         )}
       </Card>
 
-      <Link
-        to="/about"
-        className="mt-1 inline-flex min-h-11 items-center rounded-md px-2 text-xs font-bold text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        {t("login.about")}
-      </Link>
+      <nav className="mt-1 flex flex-wrap items-center justify-center" aria-label={t("about.legalTitle")}>
+        <Link to="/about" className={FOOTER_LINK}>
+          {t("login.about")}
+        </Link>
+        <Link to="/privacy" className={FOOTER_LINK}>
+          {t("login.privacy")}
+        </Link>
+        <Link to="/terms" className={FOOTER_LINK}>
+          {t("login.terms")}
+        </Link>
+      </nav>
 
       <div className="mt-4 flex gap-1" role="group" aria-label={t("profile.language")}>
         {(["nl", "en"] as const).map((l) => (

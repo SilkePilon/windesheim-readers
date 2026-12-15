@@ -5,6 +5,7 @@ import { recoverInterruptedJobs } from "./ai/pipeline";
 import { recoverAudio } from "./ai/audio";
 import { backfillBadges } from "./lib/badges";
 import { sweepFeedbackScreenshots } from "./lib/feedback-store";
+import { sweepPersonalData } from "./lib/account";
 import { DAY } from "./lib/rate-limit";
 import { app } from "./app";
 import { bootBot, stopBot } from "./discord/bot";
@@ -18,13 +19,18 @@ void backfillBadges()
   .then((r) => r.users && console.log(`[badges] backfill: ${r.granted} badges for ${r.users} users`))
   .catch((err) => console.error("[badges] backfill failed", err));
 
-// Screenshots of reports done for 90+ days are deleted: now, then once a day.
+// The retention periods of /privacy, now and then once a day: screenshots of reports done for
+// 90+ days, accounts inactive for a year, expired sessions and sign-in links, old counters.
 // (Tests import app.ts, not this file; the guard is for anything that imports it under bun test.)
 if (process.env.NODE_ENV !== "test") {
-  const sweep = () =>
+  const sweep = () => {
     void sweepFeedbackScreenshots()
       .then((n) => n && console.log(`[feedback] removed ${n} old screenshots`))
       .catch((err) => console.error("[feedback] screenshot sweep failed", err));
+    void sweepPersonalData()
+      .then((r) => r.accounts && console.log(`[privacy] deleted ${r.accounts} inactive accounts`))
+      .catch((err) => console.error("[privacy] sweep failed", err));
+  };
   sweep();
   setInterval(sweep, DAY).unref?.();
 }

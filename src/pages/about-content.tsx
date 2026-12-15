@@ -1,12 +1,16 @@
-import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Container, GitFork, Heart } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { ArrowUpRight, ChevronRight, Container, GitFork, Heart, Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Page } from "@/components/page";
 
 const REPO = "https://github.com/SilkePilon/windesheim-readers";
 const DEPLOY = `${REPO}#deploying`;
+const LICENSE = `${REPO}/blob/main/LICENSE`;
 const MAKER = "https://github.com/SilkePilon";
+const INLINE_LINK =
+  "rounded-sm font-bold text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
 
 function ExternalButton({ href, children }: { href: string; children: string }) {
   return (
@@ -15,6 +19,17 @@ function ExternalButton({ href, children }: { href: string; children: string }) 
         {children}
         <ArrowUpRight />
       </a>
+    </Button>
+  );
+}
+
+function LegalLink({ to, children }: { to: string; children: string }) {
+  return (
+    <Button asChild variant="chunky-surface" size="lg" className="justify-between sm:flex-1">
+      <Link to={to}>
+        {children}
+        <ChevronRight />
+      </Link>
     </Button>
   );
 }
@@ -48,7 +63,17 @@ export function AboutContent() {
         </Section>
 
         <Section icon={<GitFork />} title={t("about.openTitle")}>
-          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{t("about.open")}</p>
+          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+            <Trans
+              i18nKey="about.open"
+              components={{ license: <a href={LICENSE} target="_blank" rel="noopener noreferrer" className={INLINE_LINK} /> }}
+            />
+          </p>
+          {/* The code is open, the readers are not: they stay behind the Windesheim login. */}
+          <p className="mt-3 flex gap-2.5 rounded-2xl bg-muted/60 p-3.5 text-sm leading-relaxed font-semibold text-muted-foreground">
+            <Lock className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <span>{t("about.openNote")}</span>
+          </p>
           <ExternalButton href={REPO}>
             {t("about.openButton")}
           </ExternalButton>
@@ -59,6 +84,14 @@ export function AboutContent() {
           <ExternalButton href={DEPLOY}>
             {t("about.hostButton")}
           </ExternalButton>
+        </Section>
+
+        <Section icon={<ShieldCheck />} title={t("about.legalTitle")}>
+          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{t("about.legal")}</p>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <LegalLink to="/privacy">{t("about.privacy")}</LegalLink>
+            <LegalLink to="/terms">{t("about.terms")}</LegalLink>
+          </div>
         </Section>
 
         <Card className="flex-row items-center gap-4 p-5 md:p-6">

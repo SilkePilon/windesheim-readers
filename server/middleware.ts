@@ -1,15 +1,37 @@
 import { createMiddleware } from "hono/factory";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { auth, type SessionUser } from "./auth";
 import { db, schema } from "./db";
 import { env } from "./env";
 
 export type AppEnv = { Variables: { user: SessionUser } };
 
+/** When this process last wrote user.lastSeenAt per user: at most one write an hour per user. */
+const seenWrites = new Map<string, number>();
+const SEEN_EVERY = 60 * 60_000;
+
+/** Remembers that this user was here, to the hour (admin "Laatst actief" and the 12-month inactivity cleanup). */
+export function markSeen(userId: string, now = Date.now()) {
+  if (now - (seenWrites.get(userId) ?? 0) < SEEN_EVERY) return;
+  seenWrites.set(userId, now);
+  if (seenWrites.size > 50_000) seenWrites.clear();
+  db.update(schema.user)
+    .set({ lastSeenAt: new Date(now) })
+    .where(and(eq(schema.user.id, userId), or(isNull(schema.user.lastSeenAt), lt(schema.user.lastSeenAt, new Date(now - SEEN_EVERY)))))
+    .run();
+}
+
+/** Forgets the write throttle (tests, and a deleted account). */
+export function forgetSeen(userId?: string) {
+  if (userId) seenWrites.delete(userId);
+  else seenWrites.clear();
+}
+
 export async function userFromHeaders(headers: Headers): Promise<SessionUser | null> {
   const session = await auth.api.getSession({ headers });
   if (!session) return null;
   const u = session.user as SessionUser;
+  markSeen(u.id);
   // Keep ADMIN_EMAILS authoritative: promote on the fly.
   if (u.role !== "admin" && env.adminEmails.includes(u.email.toLowerCase())) {
     await db.update(schema.user).set({ role: "admin" }).where(eq(schema.user.id, u.id));

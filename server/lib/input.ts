@@ -46,6 +46,9 @@ export const patchMe = z
   })
   .strict();
 
+/** DELETE /api/me: the word typed in the confirmation dialog, so no stray request deletes an account. */
+export const deleteMe = z.object({ confirm: z.literal("DELETE") }).strict();
+
 // ----- quiz -----
 const mcAnswer = z.number().int().min(0).max(LIMITS.mcOptions.max - 1);
 const tfAnswer = z.boolean();

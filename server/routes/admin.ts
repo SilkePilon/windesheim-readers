@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { LIMITS } from "../../shared/limits";
 import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, notInArray } from "drizzle-orm";
+import { startOfDay } from "../lib/time";
 import { z } from "zod";
 import { nanoid } from "nanoid";
 import { generateText } from "ai";
@@ -480,13 +481,22 @@ export const admin = new Hono<AppEnv>()
         nickname: schema.user.nickname,
         role: schema.user.role,
         createdAt: schema.user.createdAt,
+        lastSeenAt: schema.user.lastSeenAt,
+        lastActiveDay: schema.userStats.lastActiveDay,
         xp: schema.userStats.xp,
         streak: schema.userStats.streak,
       })
       .from(schema.user)
       .leftJoin(schema.userStats, eq(schema.userStats.userId, schema.user.id))
       .orderBy(desc(schema.user.createdAt));
-    return c.json(users.map((u) => ({ ...u, envAdmin: env.adminEmails.includes(u.email.toLowerCase()) })));
+    return c.json(
+      users.map(({ lastSeenAt, lastActiveDay, ...u }) => ({
+        ...u,
+        // A visit to the site, or XP earned anywhere (Discord too): what the inactivity cleanup counts.
+        lastActiveAt: Math.max(lastSeenAt?.getTime() ?? 0, lastActiveDay ? startOfDay(new Date(`${lastActiveDay}T12:00:00Z`)).getTime() : 0) || null,
+        envAdmin: env.adminEmails.includes(u.email.toLowerCase()),
+      })),
+    );
   })
   .patch("/users/:id", async (c) => {
     const { role, nickname } = input.patchUser.parse(await c.req.json());

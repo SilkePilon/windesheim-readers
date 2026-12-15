@@ -19,6 +19,8 @@ const KmPage = lazy(PAGE_LOADERS.km);
 const KmPracticePage = lazy(PAGE_LOADERS.kmPractice);
 const KmEpisodePage = lazy(PAGE_LOADERS.kmEpisode);
 const AboutPage = lazy(() => import("@/pages/about"));
+const PrivacyPage = lazy(() => import("@/pages/legal/privacy"));
+const TermsPage = lazy(() => import("@/pages/legal/terms"));
 const AdminReadersPage = lazy(() => import("@/pages/admin/readers"));
 const AdminReaderPage = lazy(() => import("@/pages/admin/reader"));
 const AdminLessonPage = lazy(() => import("@/pages/admin/lesson"));
@@ -62,6 +64,22 @@ export function App() {
           element={
             <Suspense fallback={<PageSpinner />}>
               <AboutPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/privacy"
+          element={
+            <Suspense fallback={<PageSpinner />}>
+              <PrivacyPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/terms"
+          element={
+            <Suspense fallback={<PageSpinner />}>
+              <TermsPage />
             </Suspense>
           }
         />

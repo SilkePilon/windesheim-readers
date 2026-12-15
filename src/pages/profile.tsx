@@ -25,6 +25,7 @@ import { levelTitleIndex } from "@shared/game";
 import { BADGE_CATEGORIES, BADGE_LIST, BADGES } from "@shared/badges";
 import { BadgeCell, BadgeCellSkeleton } from "@/components/game/badge-tile";
 import { DiscordCard } from "@/components/discord-card";
+import { DeleteAccountRow, ExportRow, PrivacyRow } from "@/components/account-rows";
 import { useEntrance } from "@/lib/motion";
 import { resetFeedback } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
@@ -118,6 +119,8 @@ export default function ProfilePage() {
             <span className="min-w-0 flex-1">{t("profile.aboutRow")}</span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </Link>
+          <PrivacyRow />
+          <ExportRow />
           <button
             type="button"
             onClick={signOut}
@@ -127,6 +130,7 @@ export default function ProfilePage() {
             <span className="shrink-0">{t("nav.signOut")}</span>
             <span className="ml-auto min-w-0 text-right text-xs font-semibold break-words text-muted-foreground">{me.user.email}</span>
           </button>
+          <DeleteAccountRow />
         </Card>
       </div>
     </Page>

@@ -56,35 +56,26 @@ const c = {
   rule: "#E2DAFF",
 };
 
-// Honoured by clients that support prefers-color-scheme (Apple Mail, some others).
-const darkCss = `
-:root { color-scheme: light dark; supported-color-schemes: light dark; }
-@media (prefers-color-scheme: dark) {
-  /* React Email's Body copies its inline styles onto an inner <td>, so target that too. */
-  .wr-page, .wr-page > table > tbody > tr > td { background-color: #1B1536 !important; }
-  .wr-card { background-color: #2A2152 !important; border-color: #110C24 !important; }
-  .wr-text { color: #F1ECFF !important; }
-  .wr-muted { color: #A79CD6 !important; }
-  .wr-link { color: #C9B8FF !important; }
-  .wr-rule { border-color: #3A2F6B !important; }
-}
-`;
+// Light only, on purpose. New Outlook and Outlook on the web evaluate prefers-color-scheme against the
+// browser/OS setting rather than Outlook's own theme, so a dark-mode <style> painted a dark card inside a
+// light reading pane. Clients with a dark mode (Outlook, Gmail, Apple Mail) recolour this palette themselves.
+const lightOnlyCss = ":root { color-scheme: light; supported-color-schemes: light; }";
 
 export function MagicLinkEmail({ url, locale, withLogo = true }: { url: string; locale: EmailLocale; withLogo?: boolean }) {
   const t = copy[locale];
   return (
     <Html lang={locale} dir="ltr">
       <Head>
-        <meta name="color-scheme" content="light dark" />
-        <meta name="supported-color-schemes" content="light dark" />
+        <meta name="color-scheme" content="light" />
+        <meta name="supported-color-schemes" content="light" />
         <title>{t.subject}</title>
-        <style>{darkCss}</style>
+        <style>{lightOnlyCss}</style>
       </Head>
       <Preview>{t.preheader}</Preview>
-      <Body className="wr-page" style={{ backgroundColor: c.page, margin: 0, padding: "32px 12px", fontFamily: bodyFont }}>
+      <Body style={{ backgroundColor: c.page, margin: 0, padding: "32px 12px", fontFamily: bodyFont }}>
         <Container style={{ maxWidth: "600px", width: "100%", margin: "0 auto" }}>
           <Section
-            className="wr-card"
+           
             style={{
               backgroundColor: c.card,
               borderRadius: "24px",
@@ -104,7 +95,7 @@ export function MagicLinkEmail({ url, locale, withLogo = true }: { url: string; 
             )}
             <Heading
               as="h1"
-              className="wr-text"
+             
               style={{
                 fontFamily: headingFont,
                 fontSize: "26px",
@@ -118,7 +109,7 @@ export function MagicLinkEmail({ url, locale, withLogo = true }: { url: string; 
               {t.heading}
             </Heading>
             <Text
-              className="wr-text"
+             
               style={{ fontSize: "16px", lineHeight: "24px", color: c.text, textAlign: "center", margin: "0 0 28px" }}
             >
               {t.body}
@@ -145,24 +136,24 @@ export function MagicLinkEmail({ url, locale, withLogo = true }: { url: string; 
                 {t.button}
               </Button>
             </Section>
-            <Text className="wr-muted" style={{ fontSize: "13px", lineHeight: "20px", color: c.muted, margin: "0 0 4px" }}>
+            <Text style={{ fontSize: "13px", lineHeight: "20px", color: c.muted, margin: "0 0 4px" }}>
               {t.fallback}
             </Text>
             <Text style={{ fontSize: "13px", lineHeight: "20px", margin: "0 0 20px", wordBreak: "break-all" }}>
-              <Link className="wr-link" href={url} style={{ color: c.primary, textDecoration: "underline", wordBreak: "break-all" }}>
+              <Link href={url} style={{ color: c.primary, textDecoration: "underline", wordBreak: "break-all" }}>
                 {url}
               </Link>
             </Text>
-            <Hr className="wr-rule" style={{ border: "none", borderTop: `1px solid ${c.rule}`, margin: "0 0 16px" }} />
-            <Text className="wr-muted" style={{ fontSize: "13px", lineHeight: "20px", color: c.muted, margin: "0 0 4px" }}>
+            <Hr style={{ border: "none", borderTop: `1px solid ${c.rule}`, margin: "0 0 16px" }} />
+            <Text style={{ fontSize: "13px", lineHeight: "20px", color: c.muted, margin: "0 0 4px" }}>
               {t.once}
             </Text>
-            <Text className="wr-muted" style={{ fontSize: "13px", lineHeight: "20px", color: c.muted, margin: 0 }}>
+            <Text style={{ fontSize: "13px", lineHeight: "20px", color: c.muted, margin: 0 }}>
               {t.ignore}
             </Text>
           </Section>
           <Text
-            className="wr-muted"
+           
             style={{
               fontFamily: headingFont,
               fontSize: "13px",

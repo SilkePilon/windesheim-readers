@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import { setLocale } from "./i18n";
-import type { BadgeStatus, KmView, Leaderboard, LessonAudio, LessonDetail, Me, ReaderWithLessons } from "./types";
+import type { BadgeStatus, KmView, Leaderboard, LessonAudio, LessonDetail, Me, ProfileOverview, ReaderWithLessons } from "./types";
 
 export const qk = {
   me: ["me"] as const,
@@ -15,6 +15,8 @@ export const qk = {
   readerEpisode: (id: string, week: number) => ["reader", id, "episode", week] as const,
   leaderboard: (p: string) => ["leaderboard", p] as const,
   badges: ["me", "badges"] as const,
+  /** Under `me`, so useInvalidateProgress refreshes it too. */
+  profile: ["me", "profile"] as const,
   adminFeedback: ["admin", "feedback"] as const,
   adminFeedbackCount: ["admin", "feedback", "count"] as const,
 };
@@ -68,6 +70,10 @@ export function useLessonAudio(id: string, opts: { poll?: boolean } = {}) {
 /** Every badge with earnedAt / progress (GET /me/badges). Under the "me" key, so progress invalidation refreshes it. */
 export function useBadges() {
   return useQuery({ queryKey: qk.badges, queryFn: () => api.get<BadgeStatus[]>("/me/badges") });
+}
+
+export function useProfileStats() {
+  return useQuery({ queryKey: qk.profile, queryFn: () => api.get<ProfileOverview>("/me/profile") });
 }
 
 export function useLeaderboard(period: "week" | "all") {

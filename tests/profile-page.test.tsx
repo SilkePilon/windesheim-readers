@@ -63,6 +63,7 @@ describe("ProfilePage", () => {
 
 test("the profile page gets the wide desktop width", () => {
   expect(mainWidth("/profile")).toBe("max-w-6xl");
+  expect(mainWidth("/profile/")).toBe("max-w-6xl");
   expect(mainWidth("/lesson/x")).toBe("max-w-5xl");
   expect(mainWidth("/")).toBe("max-w-7xl");
 });

@@ -22,7 +22,9 @@ import { showHelpButton } from "@shared/help-button";
  * Max width of the main column. Home and the kennismeting page (table + practice column) use the
  * full desktop width; admin and the two-column profile a wide one; other pages keep a reading column.
  */
-export function mainWidth(pathname: string) {
+export function mainWidth(path: string) {
+  // React Router also matches "/profile/"; compare without the trailing slash.
+  const pathname = path.length > 1 ? path.replace(/\/+$/, "") : path;
   if (pathname === "/" || pathname === "/km") return "max-w-7xl";
   if (pathname === "/profile" || pathname === "/admin" || pathname.startsWith("/admin/")) return "max-w-6xl";
   return "max-w-5xl";

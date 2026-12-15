@@ -46,6 +46,16 @@ describe("profileOverview", () => {
     expect(r.week.some((d) => d.day === r.today)).toBe(true);
   });
 
+  // On Sunday 25 Oct 2026 (after the clocks went back) Monday 19 Oct 00:30 Amsterdam is 18 Oct 22:30Z.
+  // startOfWeek() uses Sunday's offset (+1h) and would start the week at 23:00Z, dropping it.
+  test("autumn DST week: XP in Monday's first hour still counts", async () => {
+    db.insert(schema.user).values({ id: "prof-dst", name: "d", email: "prof-dst@student.windesheim.nl" }).run();
+    db.insert(schema.xpEvent).values({ id: "prof-dst-x", userId: "prof-dst", amount: 9, reason: "card", createdAt: new Date("2026-10-18T22:30:00Z") }).run();
+    const r = await profileOverview("prof-dst", new Date("2026-10-25T12:00:00Z"));
+    expect(r.today).toBe("2026-10-25");
+    expect(r.week[0]).toEqual({ day: "2026-10-19", xp: 9 });
+  });
+
   test("card reviews count and land on today", async () => {
     db.insert(schema.user).values({ id: "prof-cards", name: "c", email: "prof-cards@student.windesheim.nl" }).run();
     for (const [i, amount] of [3, 4, 5].entries())

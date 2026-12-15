@@ -31,13 +31,17 @@ export function bucketWeek(events: { createdAt: Date; amount: number }[], today:
   return week;
 }
 
-export async function profileOverview(userId: string): Promise<ProfileOverview> {
-  const today = dayKey();
+export async function profileOverview(userId: string, now = new Date()): Promise<ProfileOverview> {
+  // One clock for the whole request, so `today` and the query bound agree across midnight.
+  const today = dayKey(now);
+  // startOfWeek uses today's UTC offset, which is an hour off for Monday in a DST week.
+  // Reading from a day earlier is safe: bucketWeek drops anything outside the week.
+  const since = new Date(startOfWeek(now).getTime() - 864e5);
   const [events, stats] = await Promise.all([
     db
       .select({ createdAt: schema.xpEvent.createdAt, amount: schema.xpEvent.amount })
       .from(schema.xpEvent)
-      .where(and(eq(schema.xpEvent.userId, userId), gte(schema.xpEvent.createdAt, startOfWeek()))),
+      .where(and(eq(schema.xpEvent.userId, userId), gte(schema.xpEvent.createdAt, since))),
     profileCounts(userId),
   ]);
   return { today, week: bucketWeek(events, today), stats };

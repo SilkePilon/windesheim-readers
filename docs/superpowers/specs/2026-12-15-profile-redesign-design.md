@@ -106,7 +106,7 @@ Each group is its own Card with a small muted heading (h3, 12px, extra bold). Th
   ```
   - `week`: XP summed per Amsterdam day (`dayKey`) for the current week (`startOfWeek()` up to and including Sunday). Future days are returned with `xp: 0`; the client tells them apart from past days by comparing with today's `day`. Return `today` too, so the client doesn't compute Amsterdam time itself.
   - `stats`: the same counts as the badge metrics (`METRIC.cards`, `METRIC.quizzes`, and `masteryBadges(lessonMasteries(u)).mastered`). Export a small helper from `server/lib/badges.ts` rather than copying the queries.
-  - It is read-only and cheap: one grouped query on `xp_event` using the `(user_id, created_at)` index, plus the three counts.
+  - It is read-only and cheap: one indexed range read of the week's `xp_event` rows (on `(user_id, created_at)`), bucketed per Amsterdam day in JS (SQLite has no time zones; a week is at most a few thousand rows), plus the three counts.
 - Client: a `useProfileStats()` query hook next to `useBadges`. `useInvalidateProgress` also invalidates it.
 
 ## Copy (nl / en)

@@ -77,6 +77,17 @@ afterAll(() => {
   for (const s of spies) s.mockRestore();
 });
 
+describe("GET /api/me/profile", () => {
+  test("this week and the counts for the signed-in user; 401 without a session", async () => {
+    const r = await get("/api/me/profile", cookies.b);
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body.week).toHaveLength(7);
+    expect(body.stats).toEqual({ cards: 0, quizzes: 1, masteredLessons: 0 });
+    expect((await get("/api/me/profile", "")).status).toBe(401);
+  });
+});
+
 describe("GET /api/me/export", () => {
   test("a download with this account's data only, without secrets", async () => {
     const id = userBy(A)!.id;

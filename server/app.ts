@@ -92,7 +92,7 @@ app.use("/api/*", (c, next) => {
   return bodyCaps.default(c, next);
 });
 
-// ----- rate limits (see server/limits.ts; the README has the table) -----
+// ----- rate limits (see server/limits.ts; docs/self-hosting.md has the table) -----
 app.use("/api/auth/*", (c, next) =>
   c.req.method === "GET" && c.req.path === "/api/auth/get-session" ? limits.authSession(c, next) : limits.auth(c, next),
 );

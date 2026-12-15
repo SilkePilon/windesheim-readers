@@ -59,7 +59,7 @@ const en: Messages = {
     homelab: {
       title: "Where it runs",
       online: "Online",
-      onlineHint: "You're reading this, so it's up.",
+      onlineHint: "The server is answering right now.",
       body: "No big cloud: this site runs on a homelab on my desk in the Netherlands. A 3D-printed mini rack with Raspberry Pis and HP mini PCs that together form a Kubernetes (k3s) cluster. The round screens at the top show live stats from the lab.",
       caption: { rack: "The rack", displays: "Status screens", minis: "Mini PCs" },
       photo: {

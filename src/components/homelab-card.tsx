@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Server } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -14,11 +14,25 @@ const PHOTOS = [
 
 type PhotoKey = (typeof PHOTOS)[number]["key"];
 
+/** True once /api/health answers OK. The service worker never caches /api, so this is live. */
+function useServerUp() {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const ctl = new AbortController();
+    fetch("/api/health", { cache: "no-store", signal: ctl.signal })
+      .then((r) => setUp(r.ok))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, []);
+  return up;
+}
+
 /** "Where it runs": photos of the homelab the site runs on. */
 export function HomelabCard() {
   const { t } = useTranslation();
   const [open, setOpen] = useState<PhotoKey | null>(null);
   const openPhoto = PHOTOS.find((p) => p.key === open);
+  const up = useServerUp();
 
   return (
     <Card className="gap-0 py-0">
@@ -36,7 +50,7 @@ export function HomelabCard() {
           >
             <img
               src={photo.src}
-              alt={t(`about.homelab.photo.${photo.key}`)}
+              alt=""
               width={900}
               height={1200}
               loading="lazy"
@@ -56,17 +70,19 @@ export function HomelabCard() {
             <Server />
           </span>
           <h2 className="min-w-0 flex-1 font-heading text-lg font-semibold">{t("about.homelab.title")}</h2>
-          {/* If you can read this, the lab is up: the dot is honest without any API call. */}
-          <span
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-1 text-xs font-bold text-success"
-            title={t("about.homelab.onlineHint")}
-          >
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full rounded-full bg-success opacity-75 motion-safe:animate-ping" />
-              <span className="relative inline-flex size-2 rounded-full bg-success" />
+          {/* Only after the server answers: the service worker can show this page offline. */}
+          {up && (
+            <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-success px-2.5 py-1 text-xs font-bold text-success-foreground"
+              title={t("about.homelab.onlineHint")}
+            >
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full rounded-full bg-success-foreground opacity-50 motion-safe:animate-ping" />
+                <span className="relative inline-flex size-2 rounded-full bg-success-foreground" />
+              </span>
+              {t("about.homelab.online")}
             </span>
-            {t("about.homelab.online")}
-          </span>
+          )}
         </div>
 
         <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{t("about.homelab.body")}</p>

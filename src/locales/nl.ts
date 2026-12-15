@@ -57,7 +57,7 @@ const nl = {
     homelab: {
       title: "Waar het draait",
       online: "Online",
-      onlineHint: "Je leest dit, dus hij staat aan.",
+      onlineHint: "De server reageert op dit moment.",
       body: "Geen grote cloud: deze site draait op een homelab op mijn bureau in Nederland. Een 3D-geprint mini-rack met Raspberry Pi's en HP-mini-pc's, samen een Kubernetes-cluster (k3s). De ronde schermpjes bovenin tonen live stats van het lab.",
       caption: { rack: "Het rack", displays: "Statusschermen", minis: "Mini-pc's" },
       photo: {

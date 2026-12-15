@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { authClient } from "@/lib/auth-client";
 import { useMe } from "@/lib/queries";
-import { setLocale } from "@/lib/i18n";
+import { LanguageToggle } from "@/components/language-toggle";
 import { PageSpinner } from "@/components/page";
 import { Notice } from "@/components/notice";
 import { completeEmail, STUDENT_DOMAIN, STAFF_DOMAIN, type EmailDomainKind } from "@shared/email";
@@ -36,7 +36,7 @@ function remembered(): { value: string; override?: EmailDomainKind } {
 }
 
 export default function LoginPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { data: me, isLoading } = useMe();
   const [params] = useSearchParams();
   const back = loginReturnPath(useLocation().state, params);
@@ -220,22 +220,7 @@ export default function LoginPage() {
         </Link>
       </nav>
 
-      <div className="mt-4 flex gap-1" role="group" aria-label={t("profile.language")}>
-        {(["nl", "en"] as const).map((l) => (
-          <button
-            key={l}
-            type="button"
-            aria-pressed={i18n.language === l}
-            onClick={() => setLocale(l)}
-            className={cn(
-              "rounded-[10px] px-3 py-1.5 text-sm font-bold outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-              i18n.language === l ? "bg-card text-foreground shadow-[0_3px_0_var(--chunky)]" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {l === "nl" ? "Nederlands" : "English"}
-          </button>
-        ))}
-      </div>
+      <LanguageToggle className="mt-4" />
     </div>
   );
 }

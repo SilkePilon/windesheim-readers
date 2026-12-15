@@ -3,13 +3,15 @@ import { renderMagicLinkEmail } from "../server/emails/magic-link";
 import { buildMagicLinkMessage, loadLogoBase64, resolveLocale } from "../server/lib/email-core";
 
 describe("renderMagicLinkEmail", () => {
-  test("nl: subject, logo, escaped link, copy, dark-mode meta, chunky button, text part", async () => {
+  test("nl: subject, logo, escaped link, copy, light-only color scheme, chunky button, text part", async () => {
     const nl = await renderMagicLinkEmail({ url: "https://x.test/verify?token=abc&cb=%2F", locale: "nl" });
     expect(nl.subject).toBe("Je inloglink voor Windesheim Readers");
     expect(nl.html).toContain('src="cid:logo"');
     expect(nl.html).toContain('href="https://x.test/verify?token=abc&amp;cb=%2F"');
     expect(nl.html).toContain("15 minuten");
-    expect(nl.html).toContain('name="color-scheme"');
+    expect(nl.html).toContain('<meta name="color-scheme" content="light"');
+    // Outlook (web/new) matches prefers-color-scheme to the OS, not its own theme: no dark media query.
+    expect(nl.html).not.toContain("prefers-color-scheme");
     expect(nl.html.toLowerCase()).toContain("#6b3cf6");
     expect(nl.html.toLowerCase()).toContain("border-bottom:4px solid #4a22c4");
     expect(nl.text).toContain("https://x.test/verify?token=abc&cb=%2F");

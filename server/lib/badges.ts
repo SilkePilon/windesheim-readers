@@ -107,6 +107,12 @@ const METRIC: Record<Exclude<BadgeMetric, "streak" | "masteredLessons">, (userId
     ),
 };
 
+/** The profile's extra stat tiles: the same counts the badges use. */
+export async function profileCounts(u: string): Promise<{ cards: number; quizzes: number; masteredLessons: number }> {
+  const [cards, quizzes, masteries] = await Promise.all([METRIC.cards(u), METRIC.quizzes(u), lessonMasteries(u)]);
+  return { cards, quizzes, masteredLessons: masteryBadges(masteries).mastered };
+}
+
 async function bestExplain(u: string) {
   return one(db.select({ n: max(schema.lessonProgress.bestExplain) }).from(schema.lessonProgress).where(eq(schema.lessonProgress.userId, u)));
 }

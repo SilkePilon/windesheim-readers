@@ -52,10 +52,10 @@ export function DiscordCard() {
 
   return (
     <section aria-labelledby="discord-title">
-      <h2 id="discord-title" className="mt-8 font-heading text-base font-semibold">
+      <h2 id="discord-title" className="sr-only">
         {t("profile.discord.title")}
       </h2>
-      <Card className="mt-2 flex-row flex-wrap items-center gap-3 px-4 py-3.5">
+      <Card className="flex-row flex-wrap items-center gap-3 px-4 py-3.5">
         <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-[#5865F2] text-white shadow-[0_3px_0_#4752c4]">
           <DiscordIcon className="size-[22px]" />
         </span>

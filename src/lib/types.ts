@@ -50,6 +50,13 @@ export interface Me {
   quests: { id: QuestId; target: number; reward: number; progress: number; done: boolean }[];
 }
 
+/** GET /api/me/profile: this week's XP per Amsterdam day and the profile's extra counts. */
+export interface ProfileOverview {
+  today: string;
+  week: { day: string; xp: number }[];
+  stats: { cards: number; quizzes: number; masteredLessons: number };
+}
+
 export interface LessonSummary {
   id: string;
   readerId: string;

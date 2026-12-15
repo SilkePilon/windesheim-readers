@@ -22,6 +22,7 @@ import {
 import { getQuests, recordQuestEvent } from "../lib/quests";
 import { awardWithQuests } from "../lib/award";
 import { badgeOverview, checkBadges, eventsForReason } from "../lib/badges";
+import { profileOverview } from "../lib/profile";
 import type { QuestEvent } from "../../shared/quests";
 import { computeMastery, levelFromXp, LISTENED_SHARE, quizXpFactor, quizXpPerCorrect, XP, type BadgeId } from "../../shared/game";
 import { isBadgeId } from "../../shared/badges";
@@ -206,6 +207,8 @@ export const learn = new Hono<AppEnv>()
   /** Old name, kept for clients that haven't reloaded since. */
   .get("/me/tutor-quota", (c) => c.json({ tutor: aiQuota(c.get("user"), "tutor") }))
   .get("/me/badges", async (c) => c.json(await badgeOverview(c.get("user").id)))
+  /** The profile's "this week" row and extra stat tiles. */
+  .get("/me/profile", async (c) => c.json(await profileOverview(c.get("user").id)))
 
   .patch("/me", limits.writes, async (c) => {
     const body = input.patchMe.parse(await c.req.json());

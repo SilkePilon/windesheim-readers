@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronRight, Container, GitFork, Heart, Lock, ShieldChec
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Page } from "@/components/page";
+import { HomelabCard } from "@/components/homelab-card";
 
 const REPO = "https://github.com/SilkePilon/windesheim-readers";
 const DEPLOY = `${REPO}#deploying`;
@@ -25,7 +26,7 @@ function ExternalButton({ href, children }: { href: string; children: string }) 
 
 function LegalLink({ to, children }: { to: string; children: string }) {
   return (
-    <Button asChild variant="chunky-surface" size="lg" className="justify-between sm:flex-1">
+    <Button asChild variant="chunky" size="xl" className="sm:flex-1">
       <Link to={to}>
         {children}
         <ChevronRight />
@@ -85,6 +86,8 @@ export function AboutContent() {
             {t("about.hostButton")}
           </ExternalButton>
         </Section>
+
+        <HomelabCard />
 
         <Section icon={<ShieldCheck />} title={t("about.legalTitle")}>
           <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{t("about.legal")}</p>

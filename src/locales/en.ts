@@ -56,6 +56,18 @@ const en: Messages = {
     hostTitle: "Host it yourself",
     host: "Want to host it yourself? One Docker container runs your own version, with your own readers, AI models and settings.",
     hostButton: "How to self-host",
+    homelab: {
+      title: "Where it runs",
+      online: "Online",
+      onlineHint: "You're reading this, so it's up.",
+      body: "No big cloud: this site runs on a homelab on my desk in the Netherlands. A 3D-printed mini rack with Raspberry Pis and HP mini PCs that together form a Kubernetes (k3s) cluster. The round screens at the top show live stats from the lab.",
+      caption: { rack: "The rack", displays: "Status screens", minis: "Mini PCs" },
+      photo: {
+        rack: "The whole homelab: a black 3D-printed mini rack with round status screens, Raspberry Pis, a network switch and HP mini PCs",
+        displays: "Close-up of four round status screens above a row of Raspberry Pis with network cables",
+        minis: "Bottom of the rack with three HP EliteDesk mini PCs",
+      },
+    },
     legalTitle: "Privacy and terms",
     legal: "No ads and no trackers. Read how I handle your data and what the rules are. This is a student project, not an official Windesheim service.",
     privacy: "Privacy policy",

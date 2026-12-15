@@ -40,6 +40,9 @@ describe("AboutContent", () => {
       expect(html).toContain(lng === "nl" ? "niet open source" : "not open source");
       expect(html).toContain('href="/privacy"');
       expect(html).toContain('href="/terms"');
+      // Homelab card: every photo.
+      for (const photo of ["rack", "displays", "minis"]) expect(html).toContain(`/homelab/${photo}.webp`);
+      expect(html).toContain(lng === "nl" ? "Waar het draait" : "Where it runs");
     });
   }
 });

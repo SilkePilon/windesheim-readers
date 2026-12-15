@@ -54,6 +54,18 @@ const nl = {
     hostTitle: "Zelf hosten",
     host: "Zelf hosten? Met één Docker-container draai je je eigen versie, met je eigen readers, AI-modellen en instellingen.",
     hostButton: "Zo host je het zelf",
+    homelab: {
+      title: "Waar het draait",
+      online: "Online",
+      onlineHint: "Je leest dit, dus hij staat aan.",
+      body: "Geen grote cloud: deze site draait op een homelab op mijn bureau in Nederland. Een 3D-geprint mini-rack met Raspberry Pi's en HP-mini-pc's, samen een Kubernetes-cluster (k3s). De ronde schermpjes bovenin tonen live stats van het lab.",
+      caption: { rack: "Het rack", displays: "Statusschermen", minis: "Mini-pc's" },
+      photo: {
+        rack: "Het hele homelab: een zwart 3D-geprint mini-rack met ronde statusschermen, Raspberry Pi's, een netwerkswitch en HP-mini-pc's",
+        displays: "Close-up van vier ronde statusschermen boven een rij Raspberry Pi's met netwerkkabels",
+        minis: "Onderkant van het rack met drie HP EliteDesk-mini-pc's",
+      },
+    },
     legalTitle: "Privacy en voorwaarden",
     legal: "Geen advertenties en geen trackers. Lees hoe ik met je gegevens omga en wat de afspraken zijn. Dit is een studentenproject, geen officiële dienst van Windesheim.",
     privacy: "Privacyverklaring",

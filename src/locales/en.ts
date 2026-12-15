@@ -51,7 +51,7 @@ const en: Messages = {
     openTitle: "Open source",
     open: "The code is open source under the <license>AGPL-3.0 license</license>. You can read it, improve it or help build it on GitHub.",
     openNote:
-      "The readers and everything made from them (lessons, questions, flashcards, summaries and audio) are not open source and aren't shared. They aren't on GitHub and can only be seen after signing in with a Windesheim account.",
+      "The readers and everything made from them (lessons, questions, flashcards, summaries and audio) are not open source and aren't shared. They aren't on GitHub. On the site you only see them after signing in with a Windesheim account, and with the Discord bot only in servers it has been added to.",
     openButton: "View on GitHub",
     hostTitle: "Host it yourself",
     host: "Want to host it yourself? One Docker container runs your own version, with your own readers, AI models and settings.",
@@ -96,6 +96,7 @@ const en: Messages = {
     switchDomain: "@{{domain}}, switch to @{{other}}",
     invalidEmail: "That isn't a valid email address. Remove the spaces.",
     hint: "We'll email you a link. No password needed.",
+    moreInfo: "More information",
     agree: "By signing in you agree to the <terms>terms of service</terms> and the <privacy>privacy policy</privacy>.",
     privacy: "Privacy",
     terms: "Terms",

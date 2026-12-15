@@ -67,14 +67,16 @@ export function TermsNl() {
       <Section n={6} title="Readers en lesmateriaal">
         <p>
           De readers en de inhoud die eruit is gemaakt (lessen, vragen, flashcards, samenvattingen en audio) vallen onder het auteursrecht van
-          hun makers en van Windesheim. Ze zijn <strong>niet open source</strong>: ze staan niet in de broncode op GitHub en zijn alleen te zien
-          als je inlogt met een Windesheim-account.
+          hun makers en van Windesheim. Ze zijn <strong>niet open source</strong>: ze staan niet in de broncode op GitHub. Op de site zie je ze
+          alleen als je inlogt met een Windesheim-account. Via de Discord-bot kunnen ook mensen zonder account vragen en luisterlessen gebruiken,
+          maar alleen in een Discord-server waar de bot is toegevoegd.
         </p>
         <p>Je mag ze gebruiken voor je eigen studie, binnen de app. Je mag ze niet:</p>
         <Ul>
           <li>kopiëren, in bulk downloaden of met software uitlezen;</li>
           <li>delen, publiceren of verkopen, ook niet in een groepschat of op een andere site;</li>
-          <li>in een andere app of AI-dienst stoppen.</li>
+          <li>in een andere app of AI-dienst stoppen;</li>
+          <li>via de bot beschikbaar maken voor mensen buiten Windesheim: voeg de bot alleen toe aan servers van Windesheim-studenten, zoals die van je klas.</li>
         </Ul>
         <p>
           Ben je rechthebbende en vind je dat iets hier niet hoort? Mail naar <Mail />, dan haal ik het snel weg.
@@ -215,14 +217,16 @@ export function TermsEn() {
       <Section n={6} title="Readers and study material">
         <p>
           The readers and the content made from them (lessons, questions, flashcards, summaries and audio) are protected by the copyright of
-          their authors and of Windesheim. They are <strong>not open source</strong>: they aren't in the source code on GitHub and can only be
-          seen after signing in with a Windesheim account.
+          their authors and of Windesheim. They are <strong>not open source</strong>: they aren't in the source code on GitHub. On the site you
+          can only see them after signing in with a Windesheim account. Through the Discord bot, people without an account can also use
+          questions and listening lessons, but only in a Discord server the bot has been added to.
         </p>
         <p>You may use them for your own study, inside the app. You may not:</p>
         <Ul>
           <li>copy them, download them in bulk or extract them with software;</li>
           <li>share, publish or sell them, including in a group chat or on another site;</li>
-          <li>put them into another app or AI service.</li>
+          <li>put them into another app or AI service;</li>
+          <li>make them available to people outside Windesheim through the bot: only add the bot to servers of Windesheim students, such as your class's.</li>
         </Ul>
         <p>
           Are you a rights holder and think something doesn't belong here? Email <Mail /> and I'll take it down quickly.

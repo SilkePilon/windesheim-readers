@@ -208,7 +208,7 @@ export default function LoginPage() {
         )}
       </Card>
 
-      <nav className="mt-1 flex flex-wrap items-center justify-center" aria-label={t("about.legalTitle")}>
+      <nav className="mt-1 flex flex-wrap items-center justify-center" aria-label={t("login.moreInfo")}>
         <Link to="/about" className={FOOTER_LINK}>
           {t("login.about")}
         </Link>

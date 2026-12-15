@@ -145,6 +145,7 @@ All limits are enforced on the server and answer `429` with `{"error":"RATE_LIMI
 | DPD login-link requests | user | 3 per hour |
 | DPD login-link requests | DPD address (across users) | 3 per hour |
 | DPD imports | user | 10 per hour |
+| Data export and account deletion together | user | 10 per hour |
 
 Admins get twice the AI limits above (not an exemption).
 
@@ -345,7 +346,7 @@ The app is built on evidence about what works for studying:
 The app has a privacy policy at `/privacy` and terms of service at `/terms`, in Dutch and English (`src/pages/legal/`). The contact address and the "last updated" dates are in `shared/legal.ts`. If you self-host, replace that text with your own: it names the maintainer of the official instance, its hosting and its AI providers.
 
 What the app does for privacy:
-- **Export and delete:** students download everything stored about them (Profile → Download my data, `GET /api/me/export`) and delete their account with all its data (Profile → Delete account, `DELETE /api/me`). Deleting also clears and revokes Discord Linked Roles and removes their feedback and screenshots.
+- **Export and delete:** students download an export of their account data (Profile → Download my data, `GET /api/me/export`: the account row, progress, scores, DPD results, feedback with its screenshots and the Discord link; session and Discord tokens are left out) and delete their account with all its data (Profile → Delete account, `DELETE /api/me`). Deleting also clears and revokes Discord Linked Roles and removes their feedback and screenshots.
 - **Retention:** once a day the server deletes accounts with no sign-in and no XP for 12 months, expired sessions and sign-in links, AI usage counters older than 30 days and Discord daily-question answers older than 12 months (`server/lib/account.ts`).
 
 ## License

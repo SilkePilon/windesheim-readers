@@ -13,12 +13,18 @@ const SEEN_EVERY = 60 * 60_000;
 /** Remembers that this user was here, to the hour (admin "Laatst actief" and the 12-month inactivity cleanup). */
 export function markSeen(userId: string, now = Date.now()) {
   if (now - (seenWrites.get(userId) ?? 0) < SEEN_EVERY) return;
-  seenWrites.set(userId, now);
+  try {
+    db.update(schema.user)
+      .set({ lastSeenAt: new Date(now) })
+      .where(and(eq(schema.user.id, userId), or(isNull(schema.user.lastSeenAt), lt(schema.user.lastSeenAt, new Date(now - SEEN_EVERY)))))
+      .run();
+  } catch (err) {
+    // Bookkeeping only: never fail the request over it; the next request tries again.
+    console.error("[seen] could not record a visit", err);
+    return;
+  }
   if (seenWrites.size > 50_000) seenWrites.clear();
-  db.update(schema.user)
-    .set({ lastSeenAt: new Date(now) })
-    .where(and(eq(schema.user.id, userId), or(isNull(schema.user.lastSeenAt), lt(schema.user.lastSeenAt, new Date(now - SEEN_EVERY)))))
-    .run();
+  seenWrites.set(userId, now);
 }
 
 /** Forgets the write throttle (tests, and a deleted account). */

@@ -214,8 +214,8 @@ export const learn = new Hono<AppEnv>()
   })
 
   /** Everything stored about this account as a JSON file (privacy: right of access and portability). */
-  .get("/me/export", limits.account, (c) => {
-    const data = exportAccount(c.get("user").id);
+  .get("/me/export", limits.account, async (c) => {
+    const data = await exportAccount(c.get("user").id);
     if (!data) return c.json({ error: "NOT_FOUND" }, 404);
     c.header("content-disposition", `attachment; filename="windesheim-readers-${dayKey()}.json"`);
     c.header("cache-control", "no-store");

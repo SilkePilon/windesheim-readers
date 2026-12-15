@@ -48,14 +48,13 @@ describe("legal pages", () => {
   test("the privacy policy names every outside party the code sends personal data to", async () => {
     for (const Doc of [PrivacyNl, PrivacyEn]) {
       const html = await render("nl", Doc);
-      for (const party of ["Cloudflare", "Resend", "Google", "Anthropic", "Discord", "DPD", "GitHub"]) expect(html).toContain(party);
+      for (const party of ["Cloudflare", "Resend", "Google", "Anthropic", "OpenAI", "OpenRouter", "Discord", "DPD", "GitHub"]) expect(html).toContain(party);
       expect(html).toContain("12");
     }
   });
 
   test("the terms point at the AGPL, and the repo ships it", async () => {
-    const html = await render("nl", TermsNl);
-    expect(html).toContain("agpl-3.0");
+    for (const [lng, Doc] of [["nl", TermsNl], ["en", TermsEn]] as const) expect(await render(lng, Doc)).toContain("agpl-3.0");
     expect(readFileSync("LICENSE", "utf8")).toContain("GNU AFFERO GENERAL PUBLIC LICENSE");
     expect(JSON.parse(readFileSync("package.json", "utf8")).license).toBe("AGPL-3.0-only");
   });

@@ -127,6 +127,10 @@ export function PrivacyNl() {
             zijn beleid binnen 30 dagen.
           </li>
           <li>
+            De app kan ook met <strong>OpenAI</strong> of <strong>OpenRouter</strong> werken. Die gebruik ik nu niet; ga ik dat doen, dan pas
+            ik eerst deze verklaring aan.
+          </li>
+          <li>
             <strong>Discord</strong> (VS): alleen als je de Discord-functies gebruikt.
           </li>
           <li>
@@ -354,6 +358,10 @@ export function PrivacyEn() {
           <li>
             <strong>Anthropic</strong> (US): the same, with the Claude models. Anthropic doesn't train on this data and, under its policy,
             deletes it within 30 days.
+          </li>
+          <li>
+            The app can also work with <strong>OpenAI</strong> or <strong>OpenRouter</strong>. I don't use them now; if I start to, I'll update
+            this policy first.
           </li>
           <li>
             <strong>Discord</strong> (US): only if you use the Discord features.

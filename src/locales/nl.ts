@@ -49,7 +49,7 @@ const nl = {
     openTitle: "Open source",
     open: "De code is open source onder de <license>AGPL-3.0-licentie</license>. Je kunt hem lezen, verbeteren of meebouwen op GitHub.",
     openNote:
-      "De readers en alles wat eruit is gemaakt (lessen, vragen, flashcards, samenvattingen en audio) zijn niet open source en worden niet gedeeld. Ze staan niet op GitHub en zijn alleen te zien als je inlogt met een Windesheim-account.",
+      "De readers en alles wat eruit is gemaakt (lessen, vragen, flashcards, samenvattingen en audio) zijn niet open source en worden niet gedeeld. Ze staan niet op GitHub. Op de site zie je ze alleen als je inlogt met een Windesheim-account, en met de Discord-bot alleen in servers waar hij is toegevoegd.",
     openButton: "Bekijk op GitHub",
     hostTitle: "Zelf hosten",
     host: "Zelf hosten? Met één Docker-container draai je je eigen versie, met je eigen readers, AI-modellen en instellingen.",
@@ -94,6 +94,7 @@ const nl = {
     switchDomain: "@{{domain}}, wissel naar @{{other}}",
     invalidEmail: "Dit is geen geldig e-mailadres. Haal de spaties weg.",
     hint: "Je krijgt een link in je mail. Geen wachtwoord nodig.",
+    moreInfo: "Meer informatie",
     agree: "Door in te loggen ga je akkoord met de <terms>gebruiksvoorwaarden</terms> en de <privacy>privacyverklaring</privacy>.",
     privacy: "Privacy",
     terms: "Voorwaarden",

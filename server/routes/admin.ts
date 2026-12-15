@@ -493,7 +493,8 @@ export const admin = new Hono<AppEnv>()
       users.map(({ lastSeenAt, lastActiveDay, ...u }) => ({
         ...u,
         // A visit to the site, or XP earned anywhere (Discord too): what the inactivity cleanup counts.
-        lastActiveAt: Math.max(lastSeenAt?.getTime() ?? 0, lastActiveDay ? startOfDay(new Date(`${lastActiveDay}T12:00:00Z`)).getTime() : 0) || null,
+        // 00:00Z of the day: its Amsterdam offset is the one at local midnight, also on DST days.
+        lastActiveAt: Math.max(lastSeenAt?.getTime() ?? 0, lastActiveDay ? startOfDay(new Date(`${lastActiveDay}T00:00:00Z`)).getTime() : 0) || null,
         envAdmin: env.adminEmails.includes(u.email.toLowerCase()),
       })),
     );

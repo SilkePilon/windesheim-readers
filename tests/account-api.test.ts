@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { websocket } from "@hono/bun";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { db, runMigrations, schema } from "../server/db";
 import { env } from "../server/env";
 import { feedbackDir, saveScreenshot } from "../server/lib/feedback-store";
-import { INACTIVE_MS, inactiveAccounts, sweepPersonalData } from "../server/lib/account";
+import { deleteAccount, INACTIVE_MS, inactiveAccounts, sweepPersonalData } from "../server/lib/account";
 import { forgetSeen } from "../server/middleware";
 import { dayKey } from "../server/lib/time";
 
@@ -68,6 +68,10 @@ beforeAll(async () => {
 
 afterAll(() => {
   server.stop(true);
+  // Leave the shared test database as we found it (cascades take progress and sessions along).
+  db.delete(schema.user).where(like(schema.user.email, "acct-%")).run();
+  db.delete(schema.reader).where(eq(schema.reader.id, "acct-r")).run();
+  db.delete(schema.feedback).where(like(schema.feedback.id, "acct-%")).run();
   env.clientIpHeader = saved.header;
   env.rateLimitDisabled = saved.disabled;
   for (const s of spies) s.mockRestore();
@@ -75,6 +79,14 @@ afterAll(() => {
 
 describe("GET /api/me/export", () => {
   test("a download with this account's data only, without secrets", async () => {
+    const id = userBy(A)!.id;
+    db.insert(schema.discordLink).values({ discordUserId: "acct-dx", userId: id, discordName: "a#x" }).run();
+    db.insert(schema.discordOauth)
+      .values({ discordUserId: "acct-dx", userId: id, accessToken: "SECRET-ACCESS-zz", refreshToken: "SECRET-REFRESH-zz", expiresAt: new Date(), scope: "identify role_connections.write" })
+      .run();
+    const shot = await saveScreenshot("acctexport1", new Uint8Array([137, 80, 78, 71]), "png");
+    db.insert(schema.feedback).values({ id: "acct-fbx", userId: id, type: "bug", message: "kapot", context: { path: "/" } as never, screenshot: shot }).run();
+
     const r = await get("/api/me/export", cookies.a);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-disposition")).toContain("attachment");
@@ -89,6 +101,18 @@ describe("GET /api/me/export", () => {
     // Session tokens never leave the server.
     const token = db.select().from(schema.session).where(eq(schema.session.userId, userBy(A)!.id)).get()!.token;
     expect(text).not.toContain(token);
+    // Nor do Discord's; the link and its scope do come along.
+    expect(text).not.toContain("SECRET-ACCESS-zz");
+    expect(text).not.toContain("SECRET-REFRESH-zz");
+    expect(data.discord.linkedRoles.scope).toBe("identify role_connections.write");
+    // The whole account row, and the screenshot itself (not just a file name).
+    expect(data.account.emailVerified).toBe(true);
+    expect(data.feedback[0].message).toBe("kapot");
+    expect(data.feedback[0].screenshot).toBe("data:image/png;base64,iVBORw==");
+
+    db.delete(schema.discordOauth).where(eq(schema.discordOauth.discordUserId, "acct-dx")).run();
+    db.delete(schema.discordLink).where(eq(schema.discordLink.discordUserId, "acct-dx")).run();
+    db.delete(schema.feedback).where(eq(schema.feedback.id, "acct-fbx")).run();
   });
 
   test("needs a session", async () => {
@@ -166,16 +190,28 @@ describe("privacy sweep", () => {
     expect(ids).not.toContain(userBy(B)!.id);
   });
 
+  test("an account used after the snapshot is kept", async () => {
+    db.insert(schema.user).values({ id: "acct-back", name: "b", email: "acct-back@student.windesheim.nl", createdAt: old, lastSeenAt: old }).run();
+    expect(inactiveAccounts(now)).toContain("acct-back");
+    db.update(schema.user).set({ lastSeenAt: new Date(now) }).where(eq(schema.user.id, "acct-back")).run(); // came back
+    expect(await deleteAccount("acct-back", { inactiveAt: now })).toBe(false);
+    expect(db.select().from(schema.user).where(eq(schema.user.id, "acct-back")).all()).toHaveLength(1);
+  });
+
   test("the sweep deletes them, plus expired sessions", async () => {
     const b = userBy(B)!;
     db.insert(schema.session)
       .values({ id: "acct-expired", token: "acct-expired-token", userId: b.id, expiresAt: new Date(now - 1000), createdAt: old, updatedAt: old })
       .run();
+    db.insert(schema.emailSendLog).values({ email: "acct-old-log@student.windesheim.nl", ip: "1.2.3.4", createdAt: new Date(now - 3 * 86_400_000) }).run();
+    db.insert(schema.discordLinkCode).values({ code: "ACCTOLD1", discordUserId: "acct-dz", discordName: "z", expiresAt: new Date(now - 1000) }).run();
     const r = await sweepPersonalData(now);
     expect(r.accounts).toBe(2);
     expect(db.select().from(schema.user).where(eq(schema.user.id, "acct-old")).all()).toHaveLength(0);
     expect(db.select().from(schema.user).where(eq(schema.user.id, "acct-recent")).all()).toHaveLength(1);
     expect(db.select().from(schema.session).where(eq(schema.session.id, "acct-expired")).all()).toHaveLength(0);
+    expect(db.select().from(schema.emailSendLog).where(eq(schema.emailSendLog.email, "acct-old-log@student.windesheim.nl")).all()).toHaveLength(0);
+    expect(db.select().from(schema.discordLinkCode).where(eq(schema.discordLinkCode.code, "ACCTOLD1")).all()).toHaveLength(0);
     expect((await get("/api/me", cookies.b)).status).toBe(200);
   });
 });
